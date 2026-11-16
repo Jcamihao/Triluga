@@ -497,6 +497,7 @@ export class VehiclesService {
       where: {
         ...this.resolveSlugOrId(slugOrId),
         isActive: true,
+        isPublished: true,
       },
       include: {
         images: {
@@ -701,7 +702,7 @@ export class VehiclesService {
         },
       });
 
-      await this.invalidateVehicleCache(vehicleId);
+      await this.invalidateVehicleCache(vehicleId, vehicle.slug);
       if (vehicle.isActive && vehicle.isPublished) {
         await this.searchAlertsService.notifyMatchingUsers(vehicle.id);
       }
@@ -730,7 +731,7 @@ export class VehiclesService {
       },
     });
 
-    await this.invalidateVehicleCache(vehicleId);
+    await this.invalidateVehicleCache(vehicleId, vehicle.slug);
     return {
       message: 'Veículo desativado com sucesso.',
       vehicleId: vehicle.id,
@@ -767,9 +768,13 @@ export class VehiclesService {
     return vehicle;
   }
 
-  async invalidateVehicleCache(vehicleId: string) {
+  // O detalhe é cacheado pela chave usada na URL (id ou slug): apaga as duas.
+  async invalidateVehicleCache(vehicleId: string, slug?: string | null) {
+    const detailKeys = new Set([vehicleId, slug].filter(Boolean));
     await Promise.all([
-      this.cacheQueueService.del(`vehicles:detail:${vehicleId}`),
+      ...[...detailKeys].map((key) =>
+        this.cacheQueueService.del(`vehicles:detail:${key}`),
+      ),
       this.cacheQueueService.invalidateByPrefix('vehicles:list:'),
     ]);
   }
