@@ -84,6 +84,8 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - **Outros pendentes:** atualizar o multer; conferir a RAM da VPS (pico de ~900 MB com 6 uploads de 64 MP); testar upload por iPhone.
 - **Antes do deploy:** segredos JWT fortes; coluna `User.emailVerified` no banco; todas as sessões caem uma vez.
 
+> **Auditoria das imagens antigas:** script somente leitura em `backend/scripts/audit-images.js`; como rodar em `docs/runbooks/auditoria-imagens.md`. **Ainda não rodado na VPS.**
+
 ## 9. Decisões abertas do dono (perguntar, não decidir)
 
 Preços e limites finais; textos de Termos/Privacidade/reembolso; quando ligar `BILLING_ENABLED`; PIX para assinatura depois; se a conta de produção do Asaas precisa de ativação do checkout recorrente.
