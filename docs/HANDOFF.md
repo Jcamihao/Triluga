@@ -16,8 +16,8 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
   - `develop` = testes; nunca commit direto de feature ou correção.
   - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
   - Nunca force push. Deploy e flag de produção só com pedido explícito.
-- **Branch de trabalho atual:** `fix/pentest-tri-01-a-09`, tipo **fix**, base `develop` (criada a partir de `master` local antes da regra), enviada ao remoto. Fica aberta até fechar as 9 correções; depois merge em `develop`.
-- Estado do git (2026-12-29): `master` local 3 commits adiante de `origin/master`, sem push.
+- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. A `fix/pentest-tri-01-a-09` (TRI-01 a TRI-09) foi mergeada em `develop` em 2026-12-29 e apagada.
+- `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 ainda **não passou por revisão**. Revisar antes de levar `develop` para `master`.
 
 ## 3. Stack
 
@@ -75,6 +75,14 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - Nada hoje escreve `Vehicle.expiresAt`, então o job de vencimento não desativa nada ainda.
 
 > **Antes do deploy:** nenhuma migration cria `User.emailVerified` (conferido por grep em 2026-12-29). Banco criado só com `migrate deploy` dá 500 no cadastro. Conferir a coluna no banco da VPS.
+
+## Pentest TRI-01 a TRI-09: concluído em 2026-12-29
+
+- TRI-07 e TRI-09 feitos (`docs/reports/seguranca/review-tri07-09.md`): jest 962 testes; tsc, lint:ci e builds limpos; Karma 133 ok e 3 falhas antigas.
+- **Decisão do dono (2026-12-29):** HEIC, GIF e AVIF são recusados com 400.
+- **Pendente, pode expor dado de usuário:** o código antigo gravava o arquivo cru (`sharp` não carregava). Uploads já em produção podem ter EXIF/GPS e, em fotos de veículo, SVG com script. Storage não foi consultado. Decidir o reprocessamento.
+- **Outros pendentes:** atualizar o multer; conferir a RAM da VPS (pico de ~900 MB com 6 uploads de 64 MP); testar upload por iPhone.
+- **Antes do deploy:** segredos JWT fortes; coluna `User.emailVerified` no banco; todas as sessões caem uma vez.
 
 ## 9. Decisões abertas do dono (perguntar, não decidir)
 
@@ -137,3 +145,18 @@ A pedido do dono, as docs foram comparadas com o código. Atualizadas: `README.m
 - Revisão: replay contra o backend compilado, Postgres descartável e storage S3 falso, com 28 checagens verdes (o código antigo falha no mesmo roteiro); 13 mutantes mortos.
 - **Achado à parte, anterior a esta correção:** nenhuma migration cria `User.emailVerified` (está no `schema.prisma`). Banco novo com `prisma migrate deploy` dá 500 no cadastro. Conferir a VPS antes do deploy.
 - **Não verificado:** MinIO/R2 real, `pentest.cjs` contra servidor, frontend. **Risco residual:** avatares legados já apontando para chave de outro usuário continuam no perfil dele; não são migrados. Sem migration.
+
+## Pentest TRI-07 e TRI-09 (branch fix/pentest-tri-01-a-09, não commitado)
+
+Relatório de origem: `docs/reports/2026-11-02-carga-pentest-triluga.md`.
+
+- **TRI-07 (limite de mensagem no WebSocket):** a validação passou para `ChatService.sendMessage`, único ponto que persiste (HTTP e `chat:send` passam por ele). Regras: `content` precisa ser string; não pode ser vazio/só espaços; até `CHAT_MESSAGE_MAX_LENGTH` = 2000 caracteres (constante em `chat/dto/send-chat-message.dto.ts`, usada também no DTO); `conversationId` precisa ser string. O gateway devolve ao cliente só mensagens de `HttpException`; qualquer outro erro vira "Nao foi possivel enviar.".
+- **TRI-09 (upload de imagem):** `StorageService` decodifica o conteúdo com sharp (`failOn: 'error'`, limite de 64 M de pixels, decodificação completa via `stats()`). Formatos aceitos: JPEG, PNG, WebP (os que o app aceita hoje). O limite de pixels passou a 64 M na revisão (fotos de 48/50 MP). SVG, GIF, AVIF, HEIC e texto são recusados com 400. Saída sempre WebP, com extensão `.webp` e Content-Type `image/webp` vindos do formato gerado, nunca do cliente. Não há mais caminho que grave o buffer original. Upload de fotos de veículo valida todas as fotos antes de gravar qualquer uma.
+- **Achado grave encontrado no caminho:** o código antigo usava `import sharp from 'sharp'` sem `esModuleInterop`. Compilava para `sharp_1.default` (undefined), o erro caía no `catch` e o arquivo original era gravado. Ou seja, em produção nenhuma imagem era reencodada. Corrigido com `import * as sharp from 'sharp'`.
+- **Mudança de comportamento para revisar:** fotos de veículo em HEIC/GIF/AVIF, antes gravadas cruas, agora dão 400. No iPhone, o seletor `accept="image/*"` pode enviar HEIC. O front já mostra a mensagem de erro do servidor nos uploads de perfil e de anúncio. Sem mudança no front.
+- **Testes:** `storage/storage.service.spec.ts`, `chat/chat.service.send-validation.spec.ts`, `chat/chat.gateway.send-validation.spec.ts`, `vehicle-images/vehicle-images.batch-validation.spec.ts`. Ajustados: `profiles/profiles.service.spec.ts` (usava buffer falso) e `vehicle-images/vehicle-images.service.spec.ts` (mock sem `assertImageContent`).
+- **Revisão (relatório em `docs/reports/seguranca/review-tri07-09.md`):** contagem de caracteres por code point; DTO HTTP não converte mais número/objeto em string; caractere nulo, arquivo vazio e injeção de log corrigidos; `maxHttpBufferSize` de 100 KB; limites de `files`/`fields` no multer; o chat do frontend agora mostra o erro de envio.
+- **Verificado:** jest 56 suites / 962 testes verdes; `tsc --noEmit`, `lint:ci` e `nest build` limpos; build do frontend ok; integração com o backend compilado, Postgres descartável, socket.io-client e S3 falso sem falhas.
+- **Antes do deploy, decidir:** os arquivos já gravados em produção são os originais (com EXIF/GPS e, em fotos de veículo, possivelmente SVG). A correção não os reprocessa.
+- **Não verificado:** upload real contra MinIO/R2, imagem Docker de produção, tela do chat no navegador e o que o iPhone real envia.
+- **Pendências:** rate limit por usuário do upload de imagem não foi tratado nesta rodada.

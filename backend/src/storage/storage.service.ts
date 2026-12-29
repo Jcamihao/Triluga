@@ -1,9 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { Client as MinioClient } from 'minio';
-import { extname } from 'path';
-import sharp from 'sharp';
+import * as sharp from 'sharp';
 import { sanitizeForLog } from '../common/utils/log-safe.util';
 
 type UploadFile = Pick<
@@ -17,6 +16,10 @@ export const AVATAR_OWNED_KEY_PATTERN =
   /^users\/([A-Za-z0-9_-]{1,64})\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,8}$/;
 export const AVATAR_LEGACY_KEY_PATTERN =
   /^users\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,8}$/;
+// Limite de pixels contra bomba de descompressão.
+// 64 M cobre fotos de 48/50 MP de celular, que o app já aceitava.
+const MAX_INPUT_PIXELS = 64_000_000;
+const ALLOWED_IMAGE_FORMATS = new Set(['jpeg', 'png', 'webp']);
 const OWNER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 @Injectable()
@@ -87,9 +90,8 @@ export class StorageService {
       throw new Error('Upload em users/ exige ownerId seguro.');
     }
     const optimizedFile = await this.optimizePublicImage(file, folder);
-    const extension = this.getUploadExtension(optimizedFile);
     const prefix = folder === 'users' ? `users/${ownerId}` : folder;
-    const objectKey = `${prefix}/${randomUUID()}${extension}`;
+    const objectKey = `${prefix}/${randomUUID()}.webp`;
 
     await this.putObject(this.publicBucket, objectKey, optimizedFile);
 
@@ -147,23 +149,53 @@ export class StorageService {
     });
   }
 
+  // Formatos aceitos = os que o app aceita hoje (JPG, PNG, WebP). A decisão é
+  // pelo conteúdo decodificado, nunca pelo MIME ou extensão enviados pelo cliente.
+  private newImagePipeline(file: Express.Multer.File) {
+    return sharp(file.buffer, {
+      failOn: 'error',
+      limitInputPixels: MAX_INPUT_PIXELS,
+    });
+  }
+
+  private async decodeImageOrThrow(file: Express.Multer.File) {
+    try {
+      // O construtor do sharp lança de forma síncrona com buffer vazio.
+      const pipeline = this.newImagePipeline(file);
+      const metadata = await pipeline.metadata();
+      if (!metadata.format || !ALLOWED_IMAGE_FORMATS.has(metadata.format)) {
+        throw new Error('formato nao permitido');
+      }
+      // stats() decodifica todos os pixels (pega arquivo truncado) sem
+      // materializar a imagem crua inteira na memória do Node.
+      await pipeline.stats();
+    } catch {
+      throw new BadRequestException(
+        'Arquivo de imagem inválido ou grande demais. Use JPG, PNG ou WebP com até 64 megapixels.',
+      );
+    }
+  }
+
+  // Valida o conteúdo antes de qualquer gravação (usado em uploads em lote).
+  async assertImageContent(file: Express.Multer.File): Promise<void> {
+    await this.decodeImageOrThrow(file);
+  }
+
+  // Sempre reencoda em WebP: o buffer original nunca é gravado, nem em erro.
   private async optimizePublicImage(
     file: Express.Multer.File,
     folder: 'vehicles' | 'users',
   ): Promise<UploadFile> {
-    if (!file.mimetype.startsWith('image/')) {
-      return file;
-    }
-
     const size =
       folder === 'users'
         ? { width: 768, height: 768, quality: 78 }
         : { width: 1600, height: 1200, quality: 76 };
 
+    await this.decodeImageOrThrow(file);
+
+    let buffer: Buffer;
     try {
-      const buffer = await sharp(file.buffer, {
-        failOn: 'none',
-      })
+      buffer = await this.newImagePipeline(file)
         .rotate()
         .resize({
           width: size.width,
@@ -171,34 +203,20 @@ export class StorageService {
           fit: 'inside',
           withoutEnlargement: true,
         })
-        .webp({
-          quality: size.quality,
-          effort: 5,
-        })
+        .webp({ quality: size.quality, effort: 5 })
         .toBuffer();
-
-      return {
-        buffer,
-        mimetype: 'image/webp',
-        originalname: `${file.originalname.replace(/\.[^.]+$/, '')}.webp`,
-        size: buffer.length,
-      };
-    } catch (error) {
-      this.logger.warn(
-        `Nao foi possivel otimizar imagem ${sanitizeForLog(file.originalname)}: ${
-          error instanceof Error ? error.message : 'Erro desconhecido'
-        }`,
+    } catch {
+      throw new BadRequestException(
+        'Não foi possível processar a imagem. Use JPG, PNG ou WebP.',
       );
-      return file;
-    }
-  }
-
-  private getUploadExtension(file: UploadFile) {
-    if (file.mimetype === 'image/webp') {
-      return '.webp';
     }
 
-    return extname(file.originalname || '') || '.bin';
+    return {
+      buffer,
+      mimetype: 'image/webp',
+      originalname: 'imagem.webp',
+      size: buffer.length,
+    };
   }
 
   private async deleteObjectFromBucket(bucket: string, objectKey: string) {

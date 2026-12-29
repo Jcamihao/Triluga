@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import * as sharp from 'sharp';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { ProfilesService } from './profiles.service';
@@ -7,6 +8,19 @@ const PUBLIC = 'https://cdn.exemplo.com/triluga-public';
 const ME = 'user-b';
 const VICTIM = 'user-a';
 const VICTIM_URL = `${PUBLIC}/users/${VICTIM}/9f1c2e3a-0000-4000-8000-000000000001.png`;
+
+async function realPng(): Promise<Buffer> {
+  return sharp({
+    create: {
+      width: 8,
+      height: 8,
+      channels: 3,
+      background: { r: 1, g: 2, b: 3 },
+    },
+  })
+    .png()
+    .toBuffer();
+}
 
 function fakePrisma(initial: Record<string, unknown> = {}) {
   let row: Record<string, unknown> = {
@@ -151,9 +165,9 @@ describe('ProfilesService avatar (TRI-08)', () => {
       (storage as any).client = { putObject: jest.fn() };
       const { url, key } = await storage.uploadPublicFile(
         {
-          mimetype: 'text/plain',
+          mimetype: 'image/png',
           originalname: 'a.png',
-          buffer: Buffer.alloc(1),
+          buffer: await realPng(),
           size: 1,
         } as Express.Multer.File,
         'users',

@@ -8,6 +8,11 @@ import {
 import { NotificationType } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { sanitizeForLog } from '../common/utils/log-safe.util';
+import {
+  CHAT_MESSAGE_MAX_LENGTH,
+  isChatMessageTooLong,
+} from './dto/send-chat-message.dto';
 import { buildPricing } from '../vehicles/rental-pricing';
 import { ChatPresenceService } from './chat-presence.service';
 
@@ -272,13 +277,33 @@ export class ChatService {
   async sendMessage(
     userId: string,
     conversationId: string,
-    content: string,
+    content: unknown,
   ): Promise<SendMessageResult> {
+    // Única porta de entrada que persiste: HTTP e WebSocket passam por aqui.
+    if (typeof conversationId !== 'string' || !conversationId) {
+      throw new BadRequestException('Conversa invalida.');
+    }
+
+    if (typeof content !== 'string') {
+      throw new BadRequestException('A mensagem deve ser texto.');
+    }
+
+    if (isChatMessageTooLong(content)) {
+      throw new BadRequestException(
+        `A mensagem deve ter no máximo ${CHAT_MESSAGE_MAX_LENGTH} caracteres.`,
+      );
+    }
+
+    // O Postgres não grava o caractere nulo: sem isto vira erro 500.
+    if (content.includes('\0')) {
+      throw new BadRequestException('A mensagem contem caracteres invalidos.');
+    }
+
     const normalizedContent = content.trim();
 
     if (!normalizedContent) {
       this.logger.warn(
-        `chat_send_empty_blocked userId=${userId} conversationId=${conversationId}`,
+        `chat_send_empty_blocked userId=${userId} conversationId=${sanitizeForLog(conversationId)}`,
       );
       throw new BadRequestException('A mensagem nao pode estar vazia.');
     }

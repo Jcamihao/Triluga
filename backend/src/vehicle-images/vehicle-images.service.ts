@@ -46,6 +46,11 @@ export class VehicleImagesService {
       );
     }
 
+    // Valida o conteúdo de todas as fotos antes de gravar a primeira (lote atômico).
+    for (const file of files) {
+      await this.storageService.assertImageContent(file);
+    }
+
     let position = vehicle.images.length;
     const uploadedImages = [];
 

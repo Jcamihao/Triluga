@@ -46,6 +46,7 @@ describe('VehicleImagesService (invalidação de cache pelo slug)', () => {
       },
     };
     const storage = {
+      assertImageContent: jest.fn().mockResolvedValue(undefined),
       uploadPublicFile: jest
         .fn()
         .mockResolvedValue({ url: 'http://x/a.jpg', key: 'a.jpg' }),

@@ -1,4 +1,9 @@
-import { Logger, OnModuleInit, UnauthorizedException } from '@nestjs/common';
+import {
+  HttpException,
+  Logger,
+  OnModuleInit,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   ConnectedSocket,
@@ -20,6 +25,8 @@ import { ChatPresenceService } from './chat-presence.service';
 import { ChatService } from './chat.service';
 
 @WebSocketGateway({
+  // Mesmo teto do corpo JSON no HTTP (100 KB); o padrão do socket.io é 1 MB.
+  maxHttpBufferSize: 100_000,
   cors: {
     origin: (process.env.FRONTEND_URL ?? 'http://localhost:4200')
       .split(',')
@@ -218,7 +225,7 @@ export class ChatGateway
     const conversationId = body?.conversationId;
     const content = body?.content ?? '';
 
-    if (!conversationId) {
+    if (typeof conversationId !== 'string' || !conversationId) {
       throw new WsException('Conversa invalida.');
     }
 
@@ -240,9 +247,13 @@ export class ChatGateway
 
       return result.message;
     } catch (error) {
-      throw new WsException(
-        error instanceof Error ? error.message : 'Nao foi possivel enviar.',
-      );
+      // Só erro de validação (HttpException) chega ao cliente; o resto vira mensagem genérica.
+      if (error instanceof HttpException) {
+        throw new WsException(error.message);
+      }
+
+      this.logger.error(`socket_send_failed userId=${user.sub}`);
+      throw new WsException('Nao foi possivel enviar.');
     }
   }
 

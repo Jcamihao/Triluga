@@ -56,6 +56,9 @@ export class ProfilesController {
     FileInterceptor('file', {
       limits: {
         fileSize: 5 * 1024 * 1024,
+        // Um arquivo e nenhum campo de texto: o multer guarda tudo em memória.
+        files: 1,
+        fields: 0,
       },
     }),
   )
