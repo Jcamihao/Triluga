@@ -13,6 +13,7 @@ describe('AuthService: logs não aceitam texto forjado do cliente', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const logger = (service as unknown as { logger: Record<string, jest.Mock> })
       .logger;

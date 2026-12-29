@@ -8,6 +8,7 @@ import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { EmailService } from '../email/email.service';
 import { PrivacyService } from '../privacy/privacy.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { revokeSessionData, SessionService } from '../auth/session.service';
 import { buildPricing } from '../vehicles/rental-pricing';
 
 @Injectable()
@@ -17,6 +18,7 @@ export class AdminService {
     private readonly cacheQueueService: CacheQueueService,
     private readonly privacyService: PrivacyService,
     private readonly emailService: EmailService,
+    private readonly sessionService: SessionService,
   ) {}
 
   async getDashboard() {
@@ -100,15 +102,20 @@ export class AdminService {
   }
 
   async blockUser(userId: string) {
-    return this.prisma.user.update({
+    const user = await this.prisma.user.update({
       where: { id: userId },
-      data: { status: UserStatus.BLOCKED },
+      data: { status: UserStatus.BLOCKED, ...revokeSessionData() },
       include: { profile: true },
     });
+
+    // Bloqueio revoga as sessões: derruba os sockets já abertos.
+    this.sessionService.notifyRevoked(userId);
+    return user;
   }
 
   async deleteUser(userId: string) {
     const user = await this.prisma.user.delete({ where: { id: userId } });
+    this.sessionService.notifyRevoked(userId);
     // Os anúncios saem em cascata: apaga listas e detalhes (depois do delete,
     // para uma leitura concorrente não recriar o cache com o dado antigo).
     await this.cacheQueueService.invalidateByPrefix('vehicles:');

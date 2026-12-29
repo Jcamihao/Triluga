@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { JwtPayload } from '../common/interfaces/jwt-payload.interface';
 import { sanitizeForLog } from '../common/utils/log-safe.util';
 import { UsersService } from '../users/users.service';
+import { SessionService } from './session.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -75,6 +76,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
     private readonly prisma: PrismaService,
+    private readonly sessionService: SessionService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -203,6 +205,14 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token inválido.');
     }
 
+    // Conta BLOCKED ou tokenVersion antigo: 401 sem rotacionar nem emitir.
+    try {
+      this.sessionService.assertSessionActive(user, payload.tokenVersion);
+    } catch (error) {
+      this.logger.warn(`refresh_session_inactive userId=${user.id}`);
+      throw error;
+    }
+
     if (!user.refreshTokenHash) {
       this.logger.warn(`refresh_without_hash userId=${user.id}`);
       throw new UnauthorizedException('Refresh token expirado.');
@@ -245,7 +255,7 @@ export class AuthService {
     // Token da mesma sessão já substituído: replay. Revoga a sessão inteira.
     // O filtro por sid revoga mesmo que ela tenha rotacionado depois da leitura
     // e não derruba um login novo feito no meio do caminho.
-    await this.prisma.user.updateMany({
+    const revoked = await this.prisma.user.updateMany({
       where: {
         id: user.id,
         refreshTokenHash: { startsWith: `${session.sid}:` },
@@ -255,6 +265,8 @@ export class AuthService {
         tokenVersion: { increment: 1 },
       },
     });
+    // count 0: um login novo já trocou a sessão; não derruba os sockets dele.
+    if (revoked.count > 0) this.sessionService.notifyRevoked(user.id);
     this.logger.warn(`refresh_replay_detected userId=${user.id}`);
     throw new UnauthorizedException('Refresh token inválido.');
   }
@@ -411,6 +423,7 @@ export class AuthService {
       data: { tokenVersion: { increment: 1 } },
     });
 
+    this.sessionService.notifyRevoked(record.userId);
     this.logger.log(`reset_password_success userId=${record.userId}`);
     return { success: true };
   }

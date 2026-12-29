@@ -1,3 +1,4 @@
+import { SessionService } from '../auth/session.service';
 import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { EmailService } from '../email/email.service';
 import { PrivacyService } from '../privacy/privacy.service';
@@ -27,6 +28,7 @@ describe('AdminService.getVehicles (campos de preço)', () => {
       {} as CacheQueueService,
       {} as PrivacyService,
       {} as EmailService,
+      {} as SessionService,
     );
   };
 

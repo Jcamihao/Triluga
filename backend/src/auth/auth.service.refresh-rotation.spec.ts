@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { AuthService } from './auth.service';
+import { SessionService } from './session.service';
 
 const SECRETS: Record<string, string> = {
   'auth.accessSecret': 'a'.repeat(40),
@@ -57,12 +58,14 @@ function makeHarness() {
   };
 
   const jwt = new JwtService({});
+  const sessionService = new SessionService(prisma as never);
   const service = new AuthService(
     usersService as never,
     jwt,
     config as never,
     {} as never,
     prisma as never,
+    sessionService,
   );
   const logger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn() };
   (service as unknown as { logger: unknown }).logger = logger;
@@ -78,7 +81,16 @@ function makeHarness() {
     return session.refreshToken as string;
   };
 
-  return { db, service, prisma, usersService, jwt, logger, login };
+  return {
+    db,
+    service,
+    prisma,
+    usersService,
+    jwt,
+    logger,
+    login,
+    sessionService,
+  };
 }
 
 async function expectUnauthorized(promise: Promise<unknown>) {
@@ -370,5 +382,73 @@ describe('AuthService: rotação de refresh token (TRI-03)', () => {
     await expectUnauthorized(h.service.refresh(t1));
 
     expect(h.db.refreshTokenHash).toBe(before);
+  });
+
+  it('conta BLOCKED: 401 sem rotacionar nem emitir (TRI-04)', async () => {
+    const h = makeHarness();
+    const t1 = await h.login();
+    const before = h.db.refreshTokenHash;
+    h.db.status = 'BLOCKED';
+
+    await expectUnauthorized(h.service.refresh(t1));
+
+    expect(h.db.refreshTokenHash).toBe(before);
+    expect(h.prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('replay de refresh avisa a revogação para derrubar sockets (TRI-03/TRI-05)', async () => {
+    const h = makeHarness();
+    const t1 = await h.login();
+    await h.service.refresh(t1);
+    // Token anterior fora da janela de corrida de 10 s: replay de verdade.
+    h.db.refreshTokenHash = h.db.refreshTokenHash.replace(/:(\d+)$/, ':0');
+    const notify = jest.spyOn(h.sessionService, 'notifyRevoked');
+
+    await expectUnauthorized(h.service.refresh(t1));
+
+    expect(notify).toHaveBeenCalledWith('user-1');
+  });
+
+  it('replay já superado por login novo não derruba os sockets', async () => {
+    const h = makeHarness();
+    const t1 = await h.login();
+    await h.service.refresh(t1);
+    h.db.refreshTokenHash = h.db.refreshTokenHash.replace(/:(\d+)$/, ':0');
+    h.prisma.user.updateMany.mockResolvedValueOnce({ count: 0 });
+    const notify = jest.spyOn(h.sessionService, 'notifyRevoked');
+
+    await expectUnauthorized(h.service.refresh(t1));
+
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('erro de banco na leitura do usuário não vira 401', async () => {
+    const h = makeHarness();
+    const t1 = await h.login();
+    h.usersService.findById.mockRejectedValueOnce(new Error('db fora'));
+
+    await expect(h.service.refresh(t1)).rejects.toThrow('db fora');
+  });
+
+  it('reset de senha avisa a revogação para derrubar sockets', async () => {
+    const h = makeHarness();
+    Object.assign(h.prisma, {
+      passwordResetToken: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'r1',
+          userId: 'user-1',
+          usedAt: null,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+        update: jest.fn(),
+      },
+    });
+    Object.assign(h.prisma.user, { update: jest.fn() });
+    Object.assign(h.usersService, { updateRefreshToken: jest.fn() });
+    const notify = jest.spyOn(h.sessionService, 'notifyRevoked');
+
+    await h.service.resetPassword({ token: 't', newPassword: 'x'.repeat(12) });
+
+    expect(notify).toHaveBeenCalledWith('user-1');
   });
 });

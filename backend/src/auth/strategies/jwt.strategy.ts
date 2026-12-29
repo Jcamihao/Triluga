@@ -1,15 +1,15 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { JwtPayload } from '../../common/interfaces/jwt-payload.interface';
-import { PrismaService } from '../../prisma/prisma.service';
+import { SessionService } from '../session.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     configService: ConfigService,
-    private readonly prisma: PrismaService,
+    private readonly sessionService: SessionService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -19,16 +19,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<JwtPayload> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: { tokenVersion: true, role: true, email: true },
-    });
-
-    if (!user || payload.tokenVersion !== user.tokenVersion) {
-      throw new UnauthorizedException('Token inválido ou revogado.');
-    }
-
     // Papel e e-mail vêm do banco, nunca das claims do token.
-    return { ...payload, role: user.role, email: user.email };
+    const { role, email } = await this.sessionService.validateSession(
+      payload.sub,
+      payload.tokenVersion,
+    );
+
+    return { ...payload, role, email };
   }
 }

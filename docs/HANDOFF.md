@@ -55,7 +55,8 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - **TRI-02 FEITO em 2026-12-29** (`b8700ca` e o commit de invalidação de cache; revisão sonnet em `docs/reports/seguranca/review-tri02.md`, 40 mutantes). Conferido pelo agente principal: jest 46 suítes / 833 testes, tsc, lint:ci e build limpos. **Não verificado:** Redis, banco e servidor reais, `pentest.cjs`, frontend. **Risco residual:** `findOne` simultâneo à despublicação ou falha do Redis deixam cache velho até o TTL (300 s); editar perfil/avatar do dono e upload parcial de fotos não invalidam. **Decisões do dono:** o dono recebe 404 no próprio rascunho (manter?); avaliações (ler e criar) não exigem `isPublished`; usuário bloqueado ou anonimizado segue com anúncios publicados.
 - **TRI-06 FEITO em 2026-12-29** (dev haiku; revisão sonnet em `docs/reports/seguranca/review-tri06.md`). O backend recusa subir com segredo JWT ausente, com menos de 32 caracteres, publicado, placeholder ou com os dois iguais; papel e e-mail vêm do banco. Conferido pelo agente principal: jest 48 suítes / 861 testes, tsc, lint:ci e build limpos. **Não verificado:** segredos da VPS, e2e, `run-e2e.js` (só sintaxe). Sem checagem de entropia. **ANTES DO DEPLOY:** conferir os dois segredos na VPS; segredo fraco impede o boot e trocar derruba as sessões.
 - **TRI-03 FEITO em 2026-12-29** (`26aca1a`; detalhe na seção TRI-03 no fim do arquivo).
-- **Próximo:** TRI-04/05, depois TRI-08, TRI-07/09.
+- **TRI-04 e TRI-05 FEITOS em 2026-12-29** (`review-tri04-05.md`; jest 909 testes, tsc, lint:ci e build limpos; detalhe na seção própria deste arquivo). Sem adapter Redis no socket.io: só vale para uma instância.
+- **Próximo:** TRI-08, depois TRI-07/09.
 
 ## 7. O que falta (ordem do plano)
 
@@ -110,3 +111,17 @@ A pedido do dono, as docs foram comparadas com o código. Atualizadas: `README.m
 - Verificado (revisão): jest 881/881, tsc, lint:ci, nest build, ng build; ng test 133 ok e 3 falhas antigas em RegisterPageComponent; integração real com Postgres descartável. Detalhes e limites em `docs/reports/seguranca/review-tri03.md`. Ainda sem commit.
 - Não verificado: fluxo real no navegador com duas abas; comportamento com cookie em produção.
 - Efeito no deploy: todas as sessões caem uma vez (valor antigo em bcrypt é recusado sem revogar; usuário faz login de novo). Ver `docs/runbooks/tri-03-refresh-rotation-deploy.md`.
+
+## TRI-04 e TRI-05: sessão única e revogação (2026-12-29, branch fix/pentest-tri-01-a-09)
+
+- Validação única em `backend/src/auth/session.service.ts` (`SessionService`): usuário existe, status != BLOCKED, tokenVersion igual ao do banco. Role e e-mail vêm do banco. Usada por JwtStrategy (REST), refresh (BLOCKED vira 401 sem emitir) e ChatGateway (handshake e cada `chat:send`/`chat:join`). Falha de banco vira erro (500 no REST; no chat o evento é recusado e o socket é mantido), nunca 401.
+- Revogação: bloqueio, reset de senha, replay de refresh, anonimização LGPD e exclusão chamam `notifyRevoked`. O ChatGateway escuta e derruba os sockets da sala `session:<id>`, na qual o socket entra antes de o banco ser lido (essa sala não recebe broadcasts). Revogar grava `revokeSessionData()` (refreshTokenHash null, tokenVersion + 1).
+- Testes: `session.service.spec.ts`, `jwt.strategy.spec.ts`, `auth.service.refresh-rotation.spec.ts`, `chat.gateway.spec.ts`, `admin.service.spec.ts`, `privacy.service.spec.ts`. Backend: jest 909 verdes, tsc, lint:ci e build verdes.
+- Frontend: sem mudança. O socket.io-client não reconecta sozinho após `io server disconnect`, e `connect()` só roda em bootstrap/refresh (sem loop).
+- Verificado: nenhuma rota pública usa token opcional (`@Public` não popula `req.user`); nada a corrigir ali.
+- Corrida handshake x revogação: fechada em uma instância (sala de sessão e checagem de `client.disconnected` após cada espera).
+- Limites: não há adapter Redis no socket.io, então com mais de uma instância do backend a derrubada só alcança os sockets da instância que revogou (o envio de eventos continua sendo recusado). Um socket já aberto não cai quando o access token expira, e o logout não revoga sockets de outros dispositivos.
+- Fora de escopo (decisão do dono): anúncios de usuário bloqueado continuam publicados.
+- Verificado (revisão): integração real com o backend compilado, Postgres descartável e socket.io-client; relatório em `docs/reports/seguranca/review-tri04-05.md`.
+- Não verificado: navegador e produção.
+- Não commitado.

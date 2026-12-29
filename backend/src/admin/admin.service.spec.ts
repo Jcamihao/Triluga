@@ -3,6 +3,7 @@ import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { EmailService } from '../email/email.service';
 import { PrivacyService } from '../privacy/privacy.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SessionService } from '../auth/session.service';
 import { AdminService } from './admin.service';
 
 describe('AdminService.activateFeaturedOrder', () => {
@@ -35,6 +36,7 @@ describe('AdminService.activateFeaturedOrder', () => {
       cache as unknown as CacheQueueService,
       {} as PrivacyService,
       email as unknown as EmailService,
+      { notifyRevoked: jest.fn() } as unknown as SessionService,
     );
     return { service, prisma, email, cache };
   };
@@ -113,6 +115,7 @@ describe('AdminService.deactivateVehicle / deleteVehicle (cache)', () => {
       cache as unknown as CacheQueueService,
       {} as PrivacyService,
       {} as unknown as EmailService,
+      { notifyRevoked: jest.fn() } as unknown as SessionService,
     );
 
     await service.deactivateVehicle('vehicle-1');
@@ -136,6 +139,7 @@ describe('AdminService.deactivateVehicle / deleteVehicle (cache)', () => {
       cache as unknown as CacheQueueService,
       {} as PrivacyService,
       {} as unknown as EmailService,
+      { notifyRevoked: jest.fn() } as unknown as SessionService,
     );
 
     await expect(service.deleteVehicle('vehicle-1')).resolves.toEqual({
@@ -165,15 +169,48 @@ describe('AdminService.deleteUser (cache)', () => {
         order.push(prefix);
       }),
     };
+    const sessionService = { notifyRevoked: jest.fn() };
     const service = new AdminService(
       prisma as unknown as PrismaService,
       cache as unknown as CacheQueueService,
       {} as PrivacyService,
       {} as unknown as EmailService,
+      sessionService as unknown as SessionService,
     );
 
     await expect(service.deleteUser('u1')).resolves.toEqual({ id: 'u1' });
+    expect(sessionService.notifyRevoked).toHaveBeenCalledWith('u1');
 
     expect(order).toEqual(['delete', 'vehicles:']);
+  });
+});
+
+describe('AdminService.blockUser: revoga sessões (TRI-04)', () => {
+  it('grava BLOCKED, zera refresh, incrementa tokenVersion e derruba sockets', async () => {
+    const prisma = {
+      user: { update: jest.fn().mockResolvedValue({ id: 'user-1' }) },
+    };
+    const sessionService = { notifyRevoked: jest.fn() };
+    const service = new AdminService(
+      prisma as unknown as PrismaService,
+      {} as CacheQueueService,
+      {} as PrivacyService,
+      {} as EmailService,
+      sessionService as unknown as SessionService,
+    );
+
+    await service.blockUser('user-1');
+
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'user-1' },
+        data: {
+          status: 'BLOCKED',
+          refreshTokenHash: null,
+          tokenVersion: { increment: 1 },
+        },
+      }),
+    );
+    expect(sessionService.notifyRevoked).toHaveBeenCalledWith('user-1');
   });
 });

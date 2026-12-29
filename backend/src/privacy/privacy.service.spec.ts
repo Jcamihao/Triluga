@@ -12,8 +12,14 @@ describe('PrivacyService.updateRequestStatus (cache)', () => {
       $transaction: jest.fn().mockResolvedValue([]),
     };
     const cache = { invalidateByPrefix: jest.fn() };
-    const service = new PrivacyService(prisma as any, {} as any, cache as any);
-    return { service, cache };
+    const sessionService = { notifyRevoked: jest.fn() };
+    const service = new PrivacyService(
+      prisma as any,
+      {} as any,
+      cache as any,
+      sessionService as any,
+    );
+    return { service, cache, prisma, sessionService };
   }
 
   it('anonimização apaga o cache de anúncios (nome, foto e bio do titular)', async () => {
@@ -25,6 +31,25 @@ describe('PrivacyService.updateRequestStatus (cache)', () => {
     });
 
     expect(cache.invalidateByPrefix).toHaveBeenCalledWith('vehicles:');
+  });
+
+  it('anonimização revoga sessões e derruba sockets (LGPD, TRI-04)', async () => {
+    const { service, prisma, sessionService } = build('DELETION');
+
+    await service.updateRequestStatus({
+      requestId: 'r1',
+      status: PrivacyRequestStatus.COMPLETED,
+    });
+
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          refreshTokenHash: null,
+          tokenVersion: { increment: 1 },
+        }),
+      }),
+    );
+    expect(sessionService.notifyRevoked).toHaveBeenCalledWith('user-123456');
   });
 
   it('pedido que não é de exclusão não mexe no cache', async () => {

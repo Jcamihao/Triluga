@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Role } from '@prisma/client';
 import { JwtPayload } from '../../common/interfaces/jwt-payload.interface';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SessionService } from '../session.service';
 import { JwtStrategy } from './jwt.strategy';
 
 describe('JwtStrategy.validate', () => {
@@ -14,7 +15,7 @@ describe('JwtStrategy.validate', () => {
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue(user) },
     } as unknown as PrismaService;
-    return new JwtStrategy(config, prisma);
+    return new JwtStrategy(config, new SessionService(prisma));
   };
 
   const claims: JwtPayload = {
@@ -43,6 +44,19 @@ describe('JwtStrategy.validate', () => {
       tokenVersion: 1,
       role: Role.USER,
       email: 'real@exemplo.com',
+    });
+
+    await expect(strategy.validate(claims)).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
+  it('recusa conta BLOCKED com tokenVersion correto', async () => {
+    const strategy = build({
+      tokenVersion: 0,
+      role: Role.USER,
+      email: 'real@exemplo.com',
+      status: 'BLOCKED',
     });
 
     await expect(strategy.validate(claims)).rejects.toThrow(

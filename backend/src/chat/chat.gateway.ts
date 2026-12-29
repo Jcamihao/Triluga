@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Logger, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   ConnectedSocket,
@@ -13,6 +13,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import { JwtPayload } from '../common/interfaces/jwt-payload.interface';
+import { SessionService } from '../auth/session.service';
 import { sanitizeForLog } from '../common/utils/log-safe.util';
 import { ChatSendLimiter } from './chat-send-limiter';
 import { ChatPresenceService } from './chat-presence.service';
@@ -28,7 +29,10 @@ import { ChatService } from './chat.service';
   },
 })
 export class ChatGateway
-  implements OnGatewayConnection<Socket>, OnGatewayDisconnect<Socket>
+  implements
+    OnModuleInit,
+    OnGatewayConnection<Socket>,
+    OnGatewayDisconnect<Socket>
 {
   @WebSocketServer()
   server: Server;
@@ -40,7 +44,15 @@ export class ChatGateway
     private readonly jwtService: JwtService,
     private readonly chatPresenceService: ChatPresenceService,
     private readonly chatSendLimiter: ChatSendLimiter,
+    private readonly sessionService: SessionService,
   ) {}
+
+  onModuleInit() {
+    // Sessão revogada (bloqueio, reset, replay, exclusão, LGPD): derruba os sockets abertos.
+    this.sessionService.onRevoked((userId) => {
+      this.server.in(this.getSessionRoom(userId)).disconnectSockets(true);
+    });
+  }
 
   async handleConnection(client: Socket) {
     try {
@@ -51,6 +63,15 @@ export class ChatGateway
       }
 
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token);
+      // Entra na sala de sessão ANTES de ler o banco: uma revogação posterior à
+      // leitura já encontra o socket. Essa sala não recebe broadcasts.
+      await client.join(this.getSessionRoom(payload.sub));
+      await this.sessionService.validateSession(
+        payload.sub,
+        payload.tokenVersion,
+      );
+      // Revogado (ou fechado pelo cliente) durante a leitura: não entra em sala.
+      if (client.disconnected) return;
       client.data.user = payload;
       this.logger.log(
         `socket_connected socketId=${client.id} userId=${payload.sub}`,
@@ -61,6 +82,8 @@ export class ChatGateway
       const conversationIds = await this.chatService.listConversationIdsForUser(
         payload.sub,
       );
+
+      if (client.disconnected) return;
 
       conversationIds.forEach((conversationId) => {
         client.join(this.getConversationRoom(conversationId));
@@ -99,7 +122,9 @@ export class ChatGateway
       );
 
       if (wentOffline) {
-        void this.broadcastPresence(user.sub, false);
+        this.broadcastPresence(user.sub, false).catch(() => {
+          this.logger.warn(`presence_broadcast_failed userId=${user.sub}`);
+        });
       }
     }
 
@@ -148,7 +173,7 @@ export class ChatGateway
     @ConnectedSocket() client: Socket,
     @MessageBody() body: { conversationId?: string },
   ) {
-    const user = this.getAuthenticatedUser(client);
+    const user = await this.getActiveUser(client);
     const conversationId = body?.conversationId;
 
     if (!conversationId) {
@@ -159,6 +184,10 @@ export class ChatGateway
       user.sub,
       conversationId,
     );
+
+    if (client.disconnected) {
+      throw new WsException('Nao autorizado.');
+    }
 
     client.join(this.getConversationRoom(conversationId));
     this.logger.debug(
@@ -185,7 +214,7 @@ export class ChatGateway
     @ConnectedSocket() client: Socket,
     @MessageBody() body: { conversationId?: string; content?: string },
   ) {
-    const user = this.getAuthenticatedUser(client);
+    const user = await this.getActiveUser(client);
     const conversationId = body?.conversationId;
     const content = body?.content ?? '';
 
@@ -238,10 +267,30 @@ export class ChatGateway
     return null;
   }
 
-  private getAuthenticatedUser(client: Socket): AuthenticatedUser {
-    const user = client.data.user as AuthenticatedUser | undefined;
+  /**
+   * Revalida a sessão a cada evento: conexão aberta de conta bloqueada ou com
+   * tokenVersion antigo não recebe nem envia mais nada.
+   */
+  private async getActiveUser(client: Socket): Promise<AuthenticatedUser> {
+    const user = client.data.user as JwtPayload | undefined;
 
     if (!user) {
+      throw new WsException('Nao autorizado.');
+    }
+
+    try {
+      await this.sessionService.validateSession(user.sub, user.tokenVersion);
+    } catch (error) {
+      // Falha de banco não processa o evento, mas também não derruba a sessão
+      // (o cliente não reconecta sozinho após disconnect do servidor).
+      if (!(error instanceof UnauthorizedException)) {
+        this.logger.error(`socket_session_check_failed socketId=${client.id}`);
+        throw new WsException('Nao foi possivel validar a sessao.');
+      }
+
+      // client.data.user fica: handleDisconnect usa para limpar a presença.
+      client.emit('chat:error', { message: 'Nao autorizado.' });
+      client.disconnect(true);
       throw new WsException('Nao autorizado.');
     }
 
@@ -250,6 +299,10 @@ export class ChatGateway
 
   private getConversationRoom(conversationId: string) {
     return `chat:${conversationId}`;
+  }
+
+  private getSessionRoom(userId: string) {
+    return `session:${userId}`;
   }
 
   private getUserRoom(userId: string) {
