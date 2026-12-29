@@ -10,7 +10,8 @@ export interface ChatSendLimiterOptions {
 }
 
 /**
- * Janela deslizante por usuário para `chat:send` (WebSocket).
+ * Janela deslizante por usuário para envio de mensagem: `chat:send` (WebSocket) e
+ * POST /chats/:id/messages consomem do mesmo contador.
  *
  * Por que existe: o ThrottlerGuard global não roda nos handlers de gateway
  * (ver comentário em chat.gateway.ts), então o WebSocket precisa de limite próprio.

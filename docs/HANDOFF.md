@@ -16,8 +16,8 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
   - `develop` = testes; nunca commit direto de feature ou correção.
   - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
   - Nunca force push. Deploy e flag de produção só com pedido explícito.
-- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. A `fix/pentest-tri-01-a-09` (TRI-01 a TRI-09) foi mergeada em `develop` em 2026-12-29 e apagada.
-- `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 ainda **não passou por revisão**. Revisar antes de levar `develop` para `master`.
+- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. A `fix/revisao-a4` (revisão da A.4) foi mergeada em `develop` em 2026-12-29 e apagada.
+- `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 foi revisada em 2026-12-29 (`docs/reports/seguranca/review-a4-limites.md`).
 
 ## 3. Stack
 
@@ -48,7 +48,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - **Drift pré-existente de migrations (decisão do dono, fora do plano):** `Report`, `AuditLog`, `FeaturedOrder` e algumas colunas existem no `schema.prisma` mas nenhuma migration as cria (a produção nasceu parcialmente de `db push`; o `backend/Dockerfile` contorna no start). Um `migrate deploy` em banco zerado não cria essas tabelas. A migration de billing intencionalmente não inclui esse drift. Última migration: `20261015120000_vehicle_daily_rate_min_rental`.
 - O `AsaasClient` está em `backend/src/asaas/asaas.client.ts` (módulo `AsaasModule`), hoje só com métodos do destaque PIX; a Task 6 acrescenta checkout recorrente e assinatura.
 - Ambiente: nenhum servidor, container ou banco de assinatura foi subido nesta sessão. Não verificado: webhook real do Asaas (payload e header reais nunca vistos), checkout recorrente na conta de produção do Asaas do Triluga.
-- **Segurança/Cloudflare (2026-11-16):** detalhe completo e status por tarefa em `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md` (fonte viva, não duplicar aqui). Resumo: Fase 0 (exposição do VPS) e A.1–A.3 (`trust proxy`, Swagger atrás de flag, `x-request-id` validado) feitas, revisadas e já em `master` local (não enviadas ao remoto ainda). A.4 (limites por rota e por usuário) tem o dev (haiku) pronto em 3 commits locais (`4ad3783`, `5f363de`, `d806bcc`) em `master`; **a revisão sonnet da A.4 foi PAUSADA** para priorizar o item abaixo, a pedido do dono.
+- **Segurança/Cloudflare (2026-11-16):** detalhe completo e status por tarefa em `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md` (fonte viva, não duplicar aqui). Resumo: Fase 0 (exposição do VPS) e A.1–A.3 (`trust proxy`, Swagger atrás de flag, `x-request-id` validado) feitas, revisadas e já em `master` local (não enviadas ao remoto ainda). A.4 (limites por rota e por usuário) foi concluída e revisada em 2026-12-29 (ver a seção "Revisão da A.4" no fim do arquivo).
 - **Pentest de 2026-11-02 reaberto (2026-11-16):** comparei `docs/reports/2026-11-02-carga-pentest-triluga.md` (9 falhas confirmadas, TRI-01 a TRI-09) com o código atual: nenhuma foi corrigida, os arquivos apontados não mudaram. Produção (VPS) roda esse código com usuários reais. Achado novo, mais grave que o relatório original: a exposição de TRI-01 (hash de senha, hash de refresh token, CPF, endereço do autor de uma avaliação) não é só em `GET /reviews/vehicle/:id`; o MESMO padrão existe em `vehicles.service.ts:findOne` (usado por `GET /vehicles/:id`, página pública mais visitada, com resultado cacheado no Redis). Dono decidiu corrigir as 9 agora, antes de continuar a fila de segurança/Cloudflare. Trabalho em andamento na branch `fix/pentest-tri-01-a-09` (ver bloco "Branch de trabalho" na seção 2).
 - **TRI-01 FEITO em 2026-11-16** (dev `35868ea`; revisão sonnet `9f05526`, 17 mutantes todos mortos; relatório em `docs/reports/seguranca/review-tri01.md`; jest 41 suítes / 811 testes, tsc, lint:ci e build limpos, conferido pelo agente principal). `reviews.service.ts:listByVehicle` (rota pública) vazava de fato `passwordHash`, `refreshTokenHash`, CPF e e-mail do autor da avaliação; corrigido com `PUBLIC_AUTHOR_SELECT`. `vehicles.service.ts:findOne` NÃO vazava na resposta (o `mapVehicleDetail` já reduzia a `id+fullName` antes do cache); a troca lá e no `owner` (CPF em memória, `PUBLIC_OWNER_SELECT`) é defesa em profundidade, não correção de vazamento real — eu tinha presumido o contrário sem checar o mapper; o revisor confirmou com leitura de código. **Achados para o dono decidir, não corrigidos:** `owner.phone` sai público no detalhe do anúncio (parece intencional, contato do vendedor); o mesmo padrão de CPF-em-memória sem vazamento real se repete em outros métodos de `vehicles.service.ts` e em `favorites`/`chat`/`profiles.service.ts` (candidatos a defesa em profundidade, não auditados); `chat.service.ts` expõe o e-mail do outro participante autenticado da conversa (provável intencional).
 
@@ -60,7 +60,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 
 ## 7. O que falta (ordem do plano)
 
-0. **Prioridade atual (decisão do dono, 2026-11-16):** corrigir as 9 falhas do pentest de 2026-11-02 (TRI-01 a TRI-09, nenhuma corrigida; branch `fix/pentest-tri-01-a-09`). Depois disso: terminar a revisão sonnet da A.4 (pausada) e seguir `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md` (Fases B, C, D). Só então os itens de billing abaixo.
+0. **Prioridade atual:** pentest TRI-01 a TRI-09 e revisão da A.4 concluídos em 2026-12-29. Seguem: atualizar o `multer` e as Fases B, C e D de `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md`. Só então os itens de billing abaixo.
 1. Fase 1 (sem cobrar): ~~T1 catálogo e acesso~~ (feita); ~~T2 schema, migration e `EntitlementsService`~~ (feita); ~~T3 limite ao criar/republicar~~ (feita); ~~T4 `BillingService`, rotas de leitura e concessões~~ (feita).
 2. Fase 2 (cobrança): ~~T5 mover `AsaasClient`~~ (feita); T6 checkout recorrente e assinatura no cliente; T7 assinar, sincronizar, cancelar; T8 webhook e convivência com o do destaque.
 3. Fase 3: T9 serviço e aviso de limite no frontend; T10 página `/plano`; T11 admin e preços na landing; T12 ponta a ponta, sandbox real, docs, versões (v2.10.0).
@@ -84,7 +84,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - **Outros pendentes:** atualizar o multer; conferir a RAM da VPS (pico de ~900 MB com 6 uploads de 64 MP); testar upload por iPhone.
 - **Antes do deploy:** segredos JWT fortes; coluna `User.emailVerified` no banco; todas as sessões caem uma vez.
 
-> **Auditoria das imagens antigas:** script somente leitura em `backend/scripts/audit-images.js`; como rodar em `docs/runbooks/auditoria-imagens.md`. **Ainda não rodado na VPS.**
+> **Auditoria das imagens antigas:** script somente leitura em `backend/scripts/audit-images.js`; como rodar em `docs/runbooks/auditoria-imagens.md`. **Rodado na VPS em 2026-12-29** (somente leitura): 25 imagens analisadas, todas gravadas cruas; 4 fotos de veículo com GPS; nenhum SVG, HTML ou script. O dono confirmou que são testes dele, então não há dado de terceiro exposto; ele pode apagá-las pelo app.
 
 ## 9. Decisões abertas do dono (perguntar, não decidir)
 
@@ -148,7 +148,7 @@ A pedido do dono, as docs foram comparadas com o código. Atualizadas: `README.m
 - **Achado à parte, anterior a esta correção:** nenhuma migration cria `User.emailVerified` (está no `schema.prisma`). Banco novo com `prisma migrate deploy` dá 500 no cadastro. Conferir a VPS antes do deploy.
 - **Não verificado:** MinIO/R2 real, `pentest.cjs` contra servidor, frontend. **Risco residual:** avatares legados já apontando para chave de outro usuário continuam no perfil dele; não são migrados. Sem migration.
 
-## Pentest TRI-07 e TRI-09 (branch fix/pentest-tri-01-a-09, não commitado)
+## Pentest TRI-07 e TRI-09 (branch fix/pentest-tri-01-a-09, mergeada)
 
 Relatório de origem: `docs/reports/2026-11-02-carga-pentest-triluga.md`.
 
@@ -162,3 +162,12 @@ Relatório de origem: `docs/reports/2026-11-02-carga-pentest-triluga.md`.
 - **Antes do deploy, decidir:** os arquivos já gravados em produção são os originais (com EXIF/GPS e, em fotos de veículo, possivelmente SVG). A correção não os reprocessa.
 - **Não verificado:** upload real contra MinIO/R2, imagem Docker de produção, tela do chat no navegador e o que o iPhone real envia.
 - **Pendências:** rate limit por usuário do upload de imagem não foi tratado nesta rodada.
+
+## Revisão da A.4: limites por rota e por usuário (2026-12-29, branch fix/revisao-a4)
+
+Relatório: `docs/reports/seguranca/review-a4-limites.md`.
+
+- **Corrigido:** (1) o storage do `@nestjs/throttler` 6.5.0 parava de expirar os contadores de todos ao desbloquear uma chave (429 falso, provocável por anônimo, e memória sem limpeza); substituído por `common/guards/expiring-throttler.storage.ts`; (2) respostas 401 não contavam em limite nenhum, agora contam por IP (120/min); (3) o throttler roda antes do `RolesGuard`, então 403 também conta; (4) REST e WebSocket do chat dividem o mesmo limite de 30/min.
+- **Verificado:** jest 58 suítes / 976 testes, `tsc`, `lint:ci` e `build` limpos; 24 mutantes do revisor, 23 mortos e 1 equivalente.
+- **Limites:** contadores em memória (com N instâncias o limite é até N vezes maior); `refresh`, `logout`, `verify-email`, handshake do WebSocket e `chat:join` sem limite; IPv6 não é agrupado por /64. Nada testado em produção, atrás de nginx ou Cloudflare, com socket real ou no frontend (429 no chat). Não foi verificado se o throttler 6.8.0 corrige o item 1.
+- **Decisões abertas do dono:** manter `POST /analytics/*` em 60/min (proposta não confirmada); balde único para os 6 endpoints de `lookups` (hoje 30/min em cada; recomendado unificar); manter 120/min por endpoint e pôr o teto total no nginx (Tarefa B.2, recomendado); limitar as rotas sem limite; agrupar IPv6 por /64 (decidir antes de ligar a Cloudflare).

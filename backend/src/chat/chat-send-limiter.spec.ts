@@ -58,6 +58,19 @@ describe('ChatSendLimiter', () => {
     expect(limiter.consume('u')).toBe(false);
   });
 
+  it('borda da janela: aos 60000 ms exatos o envio antigo já expirou, aos 59999 não', () => {
+    const clock = makeClock();
+    const limiter = new ChatSendLimiter({ limit: 1, now: clock.now });
+
+    // Fora do instante da varredura, que mascararia a borda do filtro.
+    clock.advance(1000);
+    expect(limiter.consume('u')).toBe(true);
+    clock.advance(59999);
+    expect(limiter.consume('u')).toBe(false);
+    clock.advance(1);
+    expect(limiter.consume('u')).toBe(true);
+  });
+
   it('usuários são independentes', () => {
     const clock = makeClock();
     const limiter = new ChatSendLimiter({
