@@ -70,10 +70,12 @@ export class UpdateProfileDto {
   @MaxLength(500)
   bio?: string;
 
-  @ApiPropertyOptional()
+  // Só null (remover foto) é aplicado. Outras strings são ignoradas no service:
+  // a troca de foto passa por POST /profiles/me/avatar.
+  @ApiPropertyOptional({ nullable: true })
   @IsOptional()
   @IsString()
-  avatarUrl?: string;
+  avatarUrl?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

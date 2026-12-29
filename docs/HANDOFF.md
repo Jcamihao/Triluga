@@ -56,7 +56,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - **TRI-06 FEITO em 2026-12-29** (dev haiku; revisão sonnet em `docs/reports/seguranca/review-tri06.md`). O backend recusa subir com segredo JWT ausente, com menos de 32 caracteres, publicado, placeholder ou com os dois iguais; papel e e-mail vêm do banco. Conferido pelo agente principal: jest 48 suítes / 861 testes, tsc, lint:ci e build limpos. **Não verificado:** segredos da VPS, e2e, `run-e2e.js` (só sintaxe). Sem checagem de entropia. **ANTES DO DEPLOY:** conferir os dois segredos na VPS; segredo fraco impede o boot e trocar derruba as sessões.
 - **TRI-03 FEITO em 2026-12-29** (`26aca1a`; detalhe na seção TRI-03 no fim do arquivo).
 - **TRI-04 e TRI-05 FEITOS em 2026-12-29** (`review-tri04-05.md`; jest 909 testes, tsc, lint:ci e build limpos; detalhe na seção própria deste arquivo). Sem adapter Redis no socket.io: só vale para uma instância.
-- **Próximo:** TRI-08, depois TRI-07/09.
+- **TRI-08 FEITO em 2026-12-29** (detalhe na seção TRI-08 no fim do arquivo; revisão em `docs/reports/seguranca/review-tri08.md`; jest 936 testes, tsc, lint:ci e build limpos). **Próximo:** TRI-07/09.
 
 ## 7. O que falta (ordem do plano)
 
@@ -73,6 +73,8 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - O Asaas recusa `localhost` nas URLs de retorno do checkout e exige `items` e `subscription.nextDueDate` no corpo (validado no sandbox do Lumen).
 - Os dois webhooks (destaque e billing) recebem eventos `PAYMENT_*` do mesmo Asaas; cada um precisa ignorar o que não é dele.
 - Nada hoje escreve `Vehicle.expiresAt`, então o job de vencimento não desativa nada ainda.
+
+> **Antes do deploy:** nenhuma migration cria `User.emailVerified` (conferido por grep em 2026-12-29). Banco criado só com `migrate deploy` dá 500 no cadastro. Conferir a coluna no banco da VPS.
 
 ## 9. Decisões abertas do dono (perguntar, não decidir)
 
@@ -125,3 +127,13 @@ A pedido do dono, as docs foram comparadas com o código. Atualizadas: `README.m
 - Verificado (revisão): integração real com o backend compilado, Postgres descartável e socket.io-client; relatório em `docs/reports/seguranca/review-tri04-05.md`.
 - Não verificado: navegador e produção.
 - Não commitado.
+
+## TRI-08: avatar de outro usuário apagado (2026-12-29, branch fix/pentest-tri-01-a-09)
+
+- `PATCH /profiles/me` só aplica `avatarUrl: null` (remover foto). Outra string é ignorada sem erro; o front reenvia a URL atual e não define avatar por PATCH.
+- Upload de avatar grava em `users/<userId>/<uuid>.<ext>` (`StorageService.uploadPublicFile(file, 'users', ownerId)`). Fotos de veículo seguem em `vehicles/`.
+- Antes de apagar o avatar antigo, a chave precisa ser `users/<eu>/...` ou legado `users/<arquivo>` sem outro perfil apontando (busca pelo nome do arquivo, `contains`). Origem, query, fragmento, `..`, `%2F` e chave fora do padrão são recusados. Único caminho de exclusão de cliente é o avatar; `deleteObject` só recebe chave vinda do banco (fotos de veículo).
+- Testes: `backend/src/profiles/profiles.service.spec.ts` (replay do ataque, legado próprio e compartilhado, chave de outro, vehicles/, traversal).
+- Revisão: replay contra o backend compilado, Postgres descartável e storage S3 falso, com 28 checagens verdes (o código antigo falha no mesmo roteiro); 13 mutantes mortos.
+- **Achado à parte, anterior a esta correção:** nenhuma migration cria `User.emailVerified` (está no `schema.prisma`). Banco novo com `prisma migrate deploy` dá 500 no cadastro. Conferir a VPS antes do deploy.
+- **Não verificado:** MinIO/R2 real, `pentest.cjs` contra servidor, frontend. **Risco residual:** avatares legados já apontando para chave de outro usuário continuam no perfil dele; não são migrados. Sem migration.

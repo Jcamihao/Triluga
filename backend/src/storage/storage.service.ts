@@ -11,6 +11,14 @@ type UploadFile = Pick<
   'buffer' | 'mimetype' | 'originalname' | 'size'
 >;
 
+// Chaves de avatar geradas pelo servidor: users/<userId>/<uuid>.<ext> (atual)
+// e users/<uuid>.<ext> (legado, sem subpasta). Qualquer outro formato é recusado.
+export const AVATAR_OWNED_KEY_PATTERN =
+  /^users\/([A-Za-z0-9_-]{1,64})\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,8}$/;
+export const AVATAR_LEGACY_KEY_PATTERN =
+  /^users\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,8}$/;
+const OWNER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
@@ -24,10 +32,9 @@ export class StorageService {
       'storage.bucket',
       'triluga-public',
     );
-    this.publicUrl = this.configService.get<string>(
-      'storage.publicUrl',
-      'http://localhost:9000/triluga-public',
-    );
+    this.publicUrl = this.configService
+      .get<string>('storage.publicUrl', 'http://localhost:9000/triluga-public')
+      .replace(/\/+$/, '');
     this.endpoint = this.configService.get<string>(
       'storage.endpoint',
       'localhost',
@@ -74,10 +81,15 @@ export class StorageService {
   async uploadPublicFile(
     file: Express.Multer.File,
     folder: 'vehicles' | 'users',
+    ownerId?: string,
   ) {
+    if (folder === 'users' && (!ownerId || !OWNER_ID_PATTERN.test(ownerId))) {
+      throw new Error('Upload em users/ exige ownerId seguro.');
+    }
     const optimizedFile = await this.optimizePublicImage(file, folder);
     const extension = this.getUploadExtension(optimizedFile);
-    const objectKey = `${folder}/${randomUUID()}${extension}`;
+    const prefix = folder === 'users' ? `users/${ownerId}` : folder;
+    const objectKey = `${prefix}/${randomUUID()}${extension}`;
 
     await this.putObject(this.publicBucket, objectKey, optimizedFile);
 
@@ -85,16 +97,6 @@ export class StorageService {
       key: objectKey,
       url: `${this.publicUrl}/${objectKey}`,
     };
-  }
-
-  async deletePublicFileByUrl(url: string | null | undefined) {
-    const objectKey = this.extractObjectKeyFromPublicUrl(url);
-
-    if (!objectKey) {
-      return;
-    }
-
-    await this.deleteObjectFromBucket(this.publicBucket, objectKey);
   }
 
   async deleteObject(objectKey: string) {
@@ -203,20 +205,20 @@ export class StorageService {
     await this.client.removeObject(bucket, objectKey);
   }
 
-  private extractObjectKeyFromPublicUrl(url: string | null | undefined) {
+  // Devolve a chave sem validar o formato: quem apaga precisa checar o dono.
+  getPublicObjectKeyFromUrl(url: string | null | undefined) {
     if (!url) {
       return null;
     }
 
-    const normalizedPublicUrl = this.publicUrl.replace(/\/+$/, '');
-
-    if (url.startsWith(`${normalizedPublicUrl}/`)) {
-      return url.slice(normalizedPublicUrl.length + 1);
+    if (url.startsWith(`${this.publicUrl}/`)) {
+      // URLs gravadas com MINIO_PUBLIC_URL terminado em "/" têm "//".
+      return url.slice(this.publicUrl.length + 1).replace(/^\/+/, '');
     }
 
     try {
       const parsedUrl = new URL(url);
-      const parsedPublicUrl = new URL(normalizedPublicUrl);
+      const parsedPublicUrl = new URL(this.publicUrl);
 
       if (parsedUrl.origin !== parsedPublicUrl.origin) {
         return null;

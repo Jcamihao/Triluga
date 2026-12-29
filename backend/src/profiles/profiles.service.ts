@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { UserStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { StorageService } from '../storage/storage.service';
+import {
+  AVATAR_LEGACY_KEY_PATTERN,
+  AVATAR_OWNED_KEY_PATTERN,
+  StorageService,
+} from '../storage/storage.service';
 import { buildPricing } from '../vehicles/rental-pricing';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
@@ -171,9 +175,16 @@ export class ProfilesService {
   }
 
   async updateMyProfile(userId: string, dto: UpdateProfileDto) {
+    // avatarUrl só aceita null (remover foto). Outras strings são ignoradas:
+    // o frontend reenvia a URL atual, e a troca de foto é feita pelo upload.
+    const { avatarUrl, ...fields } = dto;
+    const avatarValue = avatarUrl === null ? null : undefined;
     const profile = await this.prisma.profile.upsert({
       where: { userId },
-      update: dto,
+      update: {
+        ...fields,
+        ...(avatarValue === null ? { avatarUrl: null } : {}),
+      },
       create: {
         userId,
         fullName: dto.fullName ?? '',
@@ -184,7 +195,7 @@ export class ProfilesService {
         city: dto.city ?? '',
         state: dto.state ?? '',
         bio: dto.bio,
-        avatarUrl: dto.avatarUrl,
+        avatarUrl: avatarValue,
         documentNumber: dto.documentNumber,
         driverLicenseNumber: dto.driverLicenseNumber,
       },
@@ -212,6 +223,7 @@ export class ProfilesService {
     const uploadedFile = await this.storageService.uploadPublicFile(
       file,
       'users',
+      userId,
     );
 
     const updatedProfile = await this.prisma.profile.upsert({
@@ -236,18 +248,61 @@ export class ProfilesService {
       currentProfile?.avatarUrl &&
       currentProfile.avatarUrl !== uploadedFile.url
     ) {
-      this.storageService
-        .deletePublicFileByUrl(currentProfile.avatarUrl)
-        .catch((error) => {
-          this.logger.warn(
-            `profile_avatar_cleanup_failed userId=${userId} message=${
-              error instanceof Error ? error.message : 'Erro desconhecido'
-            }`,
-          );
-        });
+      this.deleteReplacedAvatar(userId, currentProfile.avatarUrl);
     }
 
     return this.mapPrivateProfile(updatedProfile);
+  }
+
+  // Apaga o avatar antigo só se a chave for do próprio usuário (ou legado sem
+  // subpasta sem outro perfil apontando para ela). Nunca apaga vehicles/ nem
+  // users/<outroId>/. Falha aqui não afeta o upload.
+  private deleteReplacedAvatar(userId: string, url: string) {
+    this.resolveDeletableAvatarKey(userId, url)
+      .then((key) => {
+        if (!key) {
+          this.logger.warn(`profile_avatar_cleanup_skipped userId=${userId}`);
+          return;
+        }
+        return this.storageService.deleteObject(key);
+      })
+      .catch((error) => {
+        this.logger.warn(
+          `profile_avatar_cleanup_failed userId=${userId} message=${
+            error instanceof Error ? error.message : 'Erro desconhecido'
+          }`,
+        );
+      });
+  }
+
+  private async resolveDeletableAvatarKey(
+    userId: string,
+    url: string,
+  ): Promise<string | null> {
+    const key = this.storageService.getPublicObjectKeyFromUrl(url);
+    if (!key) {
+      return null;
+    }
+
+    const owned = AVATAR_OWNED_KEY_PATTERN.exec(key);
+    if (owned) {
+      return owned[1] === userId ? key : null;
+    }
+
+    if (!AVATAR_LEGACY_KEY_PATTERN.test(key)) {
+      return null;
+    }
+
+    // Busca só pelo nome do arquivo: a URL do outro perfil pode ter outro host,
+    // query string ou "users%2F". Na dúvida, o objeto fica.
+    const otherReferences = await this.prisma.profile.count({
+      where: {
+        userId: { not: userId },
+        avatarUrl: { contains: key.slice('users/'.length) },
+      },
+    });
+
+    return otherReferences === 0 ? key : null;
   }
 
   private async resolveAverageChatResponseTimeLabel(
