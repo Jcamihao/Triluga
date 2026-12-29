@@ -282,6 +282,7 @@ GET    /                                Healthcheck
 
 ```bash
 cp .env.example .env
+# troque os dois placeholders JWT_*_SECRET no .env (um `openssl rand -base64 48` para cada)
 docker compose up --build
 ```
 
@@ -298,6 +299,8 @@ docker compose up --build
 
 ```bash
 cp backend/.env.example backend/.env
+cp .env.example .env    # o docker compose exige JWT_*_SECRET mesmo só para a infra
+# troque os placeholders JWT_*_SECRET nos dois arquivos (`openssl rand -base64 48`)
 npm run dev:infra       # sobe PostgreSQL, Redis, MinIO
 npm run dev:backend     # NestJS em watch mode
 npm --prefix frontend start

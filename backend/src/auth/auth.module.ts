@@ -18,9 +18,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret:
-          configService.get<string>('auth.accessSecret') ??
-          'triluga_access_secret',
+        secret: configService.getOrThrow<string>('auth.accessSecret'),
       }),
     }),
   ],

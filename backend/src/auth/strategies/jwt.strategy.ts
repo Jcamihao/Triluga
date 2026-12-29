@@ -14,22 +14,21 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey:
-        configService.get<string>('auth.accessSecret') ??
-        'triluga_access_secret',
+      secretOrKey: configService.getOrThrow<string>('auth.accessSecret'),
     });
   }
 
   async validate(payload: JwtPayload): Promise<JwtPayload> {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { tokenVersion: true },
+      select: { tokenVersion: true, role: true, email: true },
     });
 
     if (!user || payload.tokenVersion !== user.tokenVersion) {
       throw new UnauthorizedException('Token inválido ou revogado.');
     }
 
-    return payload;
+    // Papel e e-mail vêm do banco, nunca das claims do token.
+    return { ...payload, role: user.role, email: user.email };
   }
 }

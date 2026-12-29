@@ -128,8 +128,7 @@ export class AuthService {
 
   async refresh(refreshToken: string | undefined) {
     const refreshSecret =
-      this.configService.get<string>('auth.refreshSecret') ??
-      'triluga_refresh_secret';
+      this.configService.getOrThrow<string>('auth.refreshSecret');
 
     if (!refreshToken) {
       this.logger.warn('refresh_missing_token');
@@ -179,8 +178,7 @@ export class AuthService {
     }
 
     const refreshSecret =
-      this.configService.get<string>('auth.refreshSecret') ??
-      'triluga_refresh_secret';
+      this.configService.getOrThrow<string>('auth.refreshSecret');
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtPayload>(
@@ -359,11 +357,9 @@ export class AuthService {
     };
 
     const accessSecret =
-      this.configService.get<string>('auth.accessSecret') ??
-      'triluga_access_secret';
+      this.configService.getOrThrow<string>('auth.accessSecret');
     const refreshSecret =
-      this.configService.get<string>('auth.refreshSecret') ??
-      'triluga_refresh_secret';
+      this.configService.getOrThrow<string>('auth.refreshSecret');
 
     const accessExpiresIn =
       this.configService.get<string>('auth.accessExpiresIn') ?? '15m';
