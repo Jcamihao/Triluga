@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module';
 import { CacheQueueModule } from './cache-queue/cache-queue.module';
 import { ChatModule } from './chat/chat.module';
 import { CsrfGuard } from './common/guards/csrf.guard';
+import { ExpiringThrottlerStorage } from './common/guards/expiring-throttler.storage';
 import { RolesGuard } from './common/guards/roles.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { UserAwareThrottlerGuard } from './common/guards/user-aware-throttler.guard';
@@ -62,7 +63,10 @@ import { BillingModule } from './billing/billing.module';
         billingConfig,
       ],
     }),
-    ThrottlerModule.forRoot([GLOBAL_THROTTLE]),
+    ThrottlerModule.forRoot({
+      throttlers: [GLOBAL_THROTTLE],
+      storage: new ExpiringThrottlerStorage(),
+    }),
     PrismaModule,
     CacheQueueModule,
     StorageModule,
@@ -95,13 +99,14 @@ import { BillingModule } from './billing/billing.module';
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
     },
-    {
-      provide: APP_GUARD,
-      useClass: RolesGuard,
-    },
+    // Antes do RolesGuard: 403 de usuário sem papel também conta no limite.
     {
       provide: APP_GUARD,
       useClass: UserAwareThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
     {
       provide: APP_GUARD,

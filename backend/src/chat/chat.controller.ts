@@ -1,9 +1,10 @@
 import { Controller, Get, Param, Patch, Post, Body } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { Throttle, ThrottlerException } from '@nestjs/throttler';
 import { CHAT_MESSAGE_THROTTLE } from '../common/constants/throttle-limits.constants';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+import { ChatSendLimiter } from './chat-send-limiter';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';
 import { SendChatMessageDto } from './dto/send-chat-message.dto';
@@ -15,6 +16,7 @@ export class ChatController {
   constructor(
     private readonly chatService: ChatService,
     private readonly chatGateway: ChatGateway,
+    private readonly chatSendLimiter: ChatSendLimiter,
   ) {}
 
   @Post('vehicle/:vehicleId/start')
@@ -86,6 +88,11 @@ export class ChatController {
     @Param('id') conversationId: string,
     @Body() dto: SendChatMessageDto,
   ) {
+    // Mesmo contador do chat:send: REST e WebSocket somam 30/min por usuário.
+    if (!this.chatSendLimiter.consume(user.sub)) {
+      throw new ThrottlerException('Muitas mensagens. Aguarde um instante.');
+    }
+
     const result = await this.chatService.sendMessage(
       user.sub,
       conversationId,

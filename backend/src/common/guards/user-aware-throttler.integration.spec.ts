@@ -199,6 +199,7 @@ describe('UserAwareThrottlerGuard (integração)', () => {
     const options = throttlerModule.providers.find(
       (p: any) => p.useValue !== undefined,
     ).useValue;
-    expect(options).toEqual([GLOBAL_THROTTLE]);
+    expect(options.throttlers).toEqual([GLOBAL_THROTTLE]);
+    expect(options.storage.constructor.name).toBe('ExpiringThrottlerStorage');
   });
 });
