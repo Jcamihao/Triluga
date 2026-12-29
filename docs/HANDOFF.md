@@ -54,7 +54,8 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 
 - **TRI-02 FEITO em 2026-12-29** (`b8700ca` e o commit de invalidação de cache; revisão sonnet em `docs/reports/seguranca/review-tri02.md`, 40 mutantes). Conferido pelo agente principal: jest 46 suítes / 833 testes, tsc, lint:ci e build limpos. **Não verificado:** Redis, banco e servidor reais, `pentest.cjs`, frontend. **Risco residual:** `findOne` simultâneo à despublicação ou falha do Redis deixam cache velho até o TTL (300 s); editar perfil/avatar do dono e upload parcial de fotos não invalidam. **Decisões do dono:** o dono recebe 404 no próprio rascunho (manter?); avaliações (ler e criar) não exigem `isPublished`; usuário bloqueado ou anonimizado segue com anúncios publicados.
 - **TRI-06 FEITO em 2026-12-29** (dev haiku; revisão sonnet em `docs/reports/seguranca/review-tri06.md`). O backend recusa subir com segredo JWT ausente, com menos de 32 caracteres, publicado, placeholder ou com os dois iguais; papel e e-mail vêm do banco. Conferido pelo agente principal: jest 48 suítes / 861 testes, tsc, lint:ci e build limpos. **Não verificado:** segredos da VPS, e2e, `run-e2e.js` (só sintaxe). Sem checagem de entropia. **ANTES DO DEPLOY:** conferir os dois segredos na VPS; segredo fraco impede o boot e trocar derruba as sessões.
-- **Próximo:** TRI-03, depois TRI-04/05, TRI-08, TRI-07/09.
+- **TRI-03 FEITO em 2026-12-29** (`26aca1a`; detalhe na seção TRI-03 no fim do arquivo).
+- **Próximo:** TRI-04/05, depois TRI-08, TRI-07/09.
 
 ## 7. O que falta (ordem do plano)
 
