@@ -56,7 +56,7 @@ function buildService(reviewRows: any[]) {
       ),
     },
   };
-  const service = new ReviewsService(prisma as any, {} as any);
+  const service = new ReviewsService(prisma as any, {} as any, {} as any);
   return { service, prisma };
 }
 
@@ -137,5 +137,40 @@ describe('ReviewsService.listByVehicle (público)', () => {
         avatarUrl: 'https://cdn.exemplo.com/maria.png',
       },
     });
+  });
+});
+
+describe('ReviewsService.create (cache)', () => {
+  it('limpa o cache do anúncio depois de atualizar a nota', async () => {
+    const order: string[] = [];
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'v1', ownerId: 'o1' }),
+        update: jest.fn(async () => {
+          order.push('update');
+        }),
+      },
+      review: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'r1' }),
+        aggregate: jest
+          .fn()
+          .mockResolvedValue({ _avg: { rating: 5 }, _count: { rating: 1 } }),
+      },
+    };
+    const cache = {
+      invalidateByPrefix: jest.fn(async (prefix: string) => {
+        order.push(prefix);
+      }),
+    };
+    const service = new ReviewsService(
+      prisma as any,
+      { create: jest.fn() } as any,
+      cache as any,
+    );
+
+    await service.create('a1', { vehicleId: 'v1', rating: 5 } as any);
+
+    expect(order).toEqual(['update', 'vehicles:']);
   });
 });

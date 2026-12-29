@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrivacyRequestStatus, UserStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
+import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePrivacyRequestDto } from './dto/create-privacy-request.dto';
 import { UpdatePrivacyPreferencesDto } from './dto/update-privacy-preferences.dto';
@@ -10,6 +11,7 @@ export class PrivacyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly cacheQueueService: CacheQueueService,
   ) {}
 
   getPolicySummary() {
@@ -310,5 +312,8 @@ export class PrivacyService {
         },
       }),
     ]);
+
+    // Nome, foto e bio do titular estão no detalhe e nas listas em cache.
+    await this.cacheQueueService.invalidateByPrefix('vehicles:');
   }
 }

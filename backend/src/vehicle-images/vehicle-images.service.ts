@@ -67,7 +67,12 @@ export class VehicleImagesService {
       position += 1;
     }
 
+    // Detalhe é cacheado pela chave usada na URL (id ou slug): apaga as
+    // duas, senão as fotos novas não aparecem para quem acessa pelo slug.
     await this.cacheQueueService.del(`vehicles:detail:${vehicleId}`);
+    if (vehicle.slug) {
+      await this.cacheQueueService.del(`vehicles:detail:${vehicle.slug}`);
+    }
     await this.cacheQueueService.invalidateByPrefix('vehicles:list:');
 
     return uploadedImages;
@@ -82,6 +87,11 @@ export class VehicleImagesService {
           ownerId,
         },
       },
+      include: {
+        vehicle: {
+          select: { slug: true },
+        },
+      },
     });
 
     if (!image) {
@@ -94,6 +104,9 @@ export class VehicleImagesService {
     });
 
     await this.cacheQueueService.del(`vehicles:detail:${vehicleId}`);
+    if (image.vehicle?.slug) {
+      await this.cacheQueueService.del(`vehicles:detail:${image.vehicle.slug}`);
+    }
     await this.cacheQueueService.invalidateByPrefix('vehicles:list:');
 
     return { message: 'Imagem removida com sucesso.' };

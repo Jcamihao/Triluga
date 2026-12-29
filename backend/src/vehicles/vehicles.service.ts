@@ -931,11 +931,13 @@ export class VehiclesService {
     const featuredUntil = featured
       ? new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000)
       : null;
-    return this.prisma.vehicle.update({
+    const vehicle = await this.prisma.vehicle.update({
       where: { id: vehicleId },
       data: { isFeatured: featured, featuredUntil } as any,
       select: { id: true, isFeatured: true, featuredUntil: true } as any,
     });
+    await this.cacheQueueService.invalidateByPrefix('vehicles:');
+    return vehicle;
   }
 
   async getHomeStats() {

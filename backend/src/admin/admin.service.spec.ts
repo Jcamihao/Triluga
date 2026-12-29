@@ -27,21 +27,25 @@ describe('AdminService.activateFeaturedOrder', () => {
     const email = {
       sendFeaturedOrderActivated: jest.fn().mockResolvedValue(undefined),
     };
+    const cache = {
+      invalidateByPrefix: jest.fn().mockResolvedValue(undefined),
+    };
     const service = new AdminService(
       prisma as unknown as PrismaService,
-      {} as CacheQueueService,
+      cache as unknown as CacheQueueService,
       {} as PrivacyService,
       email as unknown as EmailService,
     );
-    return { service, prisma, email };
+    return { service, prisma, email, cache };
   };
 
   it('activates a PENDING order, updates the vehicle and sends the email', async () => {
-    const { service, prisma, email } = build(order('PENDING'));
+    const { service, prisma, email, cache } = build(order('PENDING'));
 
     const result = await service.activateFeaturedOrder('order-1');
 
     expect(result.success).toBe(true);
+    expect(cache.invalidateByPrefix).toHaveBeenCalledWith('vehicles:');
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.featuredOrder.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -73,5 +77,103 @@ describe('AdminService.activateFeaturedOrder', () => {
     await expect(service.activateFeaturedOrder('x')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+});
+
+describe('AdminService.deactivateVehicle / deleteVehicle (cache)', () => {
+  function fakeCache() {
+    const store = new Map<string, unknown>();
+    store.set('vehicles:detail:vehicle-1', { stale: true });
+    store.set('vehicles:detail:carro-slug', { stale: true });
+    store.set('vehicles:list:qualquer', { stale: true });
+    return {
+      del: jest.fn(async (key: string) => {
+        store.delete(key);
+      }),
+      invalidateByPrefix: jest.fn(async (prefix: string) => {
+        for (const key of [...store.keys()]) {
+          if (key.startsWith(prefix)) store.delete(key);
+        }
+      }),
+      store,
+    };
+  }
+
+  it('deactivateVehicle apaga o cache de detalhe pelo id e pelo slug', async () => {
+    const cache = fakeCache();
+    const prisma = {
+      vehicle: {
+        update: jest
+          .fn()
+          .mockResolvedValue({ id: 'vehicle-1', slug: 'carro-slug' }),
+      },
+    };
+    const service = new AdminService(
+      prisma as unknown as PrismaService,
+      cache as unknown as CacheQueueService,
+      {} as PrivacyService,
+      {} as unknown as EmailService,
+    );
+
+    await service.deactivateVehicle('vehicle-1');
+
+    expect(cache.store.has('vehicles:detail:vehicle-1')).toBe(false);
+    expect(cache.store.has('vehicles:detail:carro-slug')).toBe(false);
+    expect(cache.store.has('vehicles:list:qualquer')).toBe(false);
+  });
+
+  it('deleteVehicle apaga o cache de detalhe pelo id e pelo slug', async () => {
+    const cache = fakeCache();
+    const prisma = {
+      vehicle: {
+        delete: jest
+          .fn()
+          .mockResolvedValue({ id: 'vehicle-1', slug: 'carro-slug' }),
+      },
+    };
+    const service = new AdminService(
+      prisma as unknown as PrismaService,
+      cache as unknown as CacheQueueService,
+      {} as PrivacyService,
+      {} as unknown as EmailService,
+    );
+
+    await expect(service.deleteVehicle('vehicle-1')).resolves.toEqual({
+      id: 'vehicle-1',
+      slug: 'carro-slug',
+    });
+
+    expect(cache.store.has('vehicles:detail:vehicle-1')).toBe(false);
+    expect(cache.store.has('vehicles:detail:carro-slug')).toBe(false);
+    expect(cache.store.has('vehicles:list:qualquer')).toBe(false);
+  });
+});
+
+describe('AdminService.deleteUser (cache)', () => {
+  it('apaga listas e detalhes depois de excluir o usuário', async () => {
+    const order: string[] = [];
+    const prisma = {
+      user: {
+        delete: jest.fn(async () => {
+          order.push('delete');
+          return { id: 'u1' };
+        }),
+      },
+    };
+    const cache = {
+      invalidateByPrefix: jest.fn(async (prefix: string) => {
+        order.push(prefix);
+      }),
+    };
+    const service = new AdminService(
+      prisma as unknown as PrismaService,
+      cache as unknown as CacheQueueService,
+      {} as PrivacyService,
+      {} as unknown as EmailService,
+    );
+
+    await expect(service.deleteUser('u1')).resolves.toEqual({ id: 'u1' });
+
+    expect(order).toEqual(['delete', 'vehicles:']);
   });
 });

@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { timingSafeEqual } from 'crypto';
+import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AsaasClient, AsaasClientError } from '../asaas/asaas.client';
 import { CreateFeaturedOrderDto } from './dto/create-featured-order.dto';
@@ -85,6 +86,7 @@ export class FeaturedService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly asaas: AsaasClient,
     private readonly config: ConfigService,
+    private readonly cacheQueueService: CacheQueueService,
   ) {}
 
   onModuleInit() {
@@ -251,7 +253,7 @@ export class FeaturedService implements OnModuleInit {
     const expiresAt = new Date(activatedAt);
     expiresAt.setDate(expiresAt.getDate() + order.durationDays);
 
-    return this.prisma.$transaction(async (tx) => {
+    const activated = await this.prisma.$transaction(async (tx) => {
       const result = await tx.featuredOrder.updateMany({
         where: { id: order.id, status: 'PENDING' },
         data: { status: 'ACTIVE', activatedAt, expiresAt },
@@ -275,6 +277,8 @@ export class FeaturedService implements OnModuleInit {
       });
       return true;
     });
+    if (activated) await this.cacheQueueService.invalidateByPrefix('vehicles:');
+    return activated;
   }
 
   /** Comparação em tempo constante; token vazio/ausente nunca autoriza. */
@@ -409,7 +413,7 @@ export class FeaturedService implements OnModuleInit {
   async expireFeaturedListings(
     now = new Date(),
   ): Promise<{ orders: number; vehicles: number }> {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const orders = await tx.featuredOrder.updateMany({
         where: { status: 'ACTIVE', expiresAt: { lt: now } },
         data: { status: 'EXPIRED' },
@@ -423,6 +427,9 @@ export class FeaturedService implements OnModuleInit {
       });
       return { orders: orders.count, vehicles: vehicles.count };
     });
+    if (result.vehicles > 0)
+      await this.cacheQueueService.invalidateByPrefix('vehicles:');
+    return result;
   }
 
   async cancelOrder(userId: string, orderId: string) {

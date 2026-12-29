@@ -154,4 +154,32 @@ describe('VehiclesService.findOne (visibilidade do anúncio)', () => {
     expect(store.has(`vehicles:detail:${SLUG}`)).toBe(false);
     await expect(service.findOne(SLUG)).rejects.toThrow(NotFoundException);
   });
+
+  it('despublicar via update também limpa o cache de listagem (vehicles:list:*)', async () => {
+    const { service, store } = buildService();
+    store.set('vehicles:list:{}', { stale: true });
+
+    await service.update(OWNER_ID, VEHICLE_ID, { isPublished: false } as any);
+
+    expect(store.has('vehicles:list:{}')).toBe(false);
+  });
+
+  it('remove (desativar) também limpa o cache de listagem (vehicles:list:*)', async () => {
+    const { service, store } = buildService();
+    store.set('vehicles:list:{}', { stale: true });
+
+    await service.remove(OWNER_ID, VEHICLE_ID);
+
+    expect(store.has('vehicles:list:{}')).toBe(false);
+  });
+
+  it('destaque do admin (setFeatured) limpa o cache de anúncios', async () => {
+    const { service, store } = buildService();
+    await service.findOne(SLUG);
+
+    const result: any = await service.setFeatured(VEHICLE_ID, true);
+    expect(result.isFeatured).toBe(true);
+
+    expect(store.has(`vehicles:detail:${SLUG}`)).toBe(false);
+  });
 });
