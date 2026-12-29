@@ -16,6 +16,10 @@ import {
 } from '@prisma/client';
 import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { EntitlementsService } from '../billing/entitlements.service';
+import {
+  PUBLIC_AUTHOR_SELECT,
+  PUBLIC_OWNER_SELECT,
+} from '../common/constants/public-author.constant';
 import { PrismaService } from '../prisma/prisma.service';
 import { SearchAlertsService } from '../search-alerts/search-alerts.service';
 import { CreateVehicleDto } from './dto/create-vehicle.dto';
@@ -493,6 +497,7 @@ export class VehiclesService {
       where: {
         ...this.resolveSlugOrId(slugOrId),
         isActive: true,
+        isPublished: true,
       },
       include: {
         images: {
@@ -501,14 +506,7 @@ export class VehiclesService {
           },
         },
         owner: {
-          include: {
-            profile: true,
-            userReviewsReceived: {
-              select: {
-                rating: true,
-              },
-            },
-          },
+          select: PUBLIC_OWNER_SELECT,
         },
         reviews: {
           orderBy: {
@@ -517,9 +515,7 @@ export class VehiclesService {
           take: 10,
           include: {
             author: {
-              include: {
-                profile: true,
-              },
+              select: PUBLIC_AUTHOR_SELECT,
             },
           },
         },
@@ -706,7 +702,7 @@ export class VehiclesService {
         },
       });
 
-      await this.invalidateVehicleCache(vehicleId);
+      await this.invalidateVehicleCache(vehicleId, vehicle.slug);
       if (vehicle.isActive && vehicle.isPublished) {
         await this.searchAlertsService.notifyMatchingUsers(vehicle.id);
       }
@@ -735,7 +731,7 @@ export class VehiclesService {
       },
     });
 
-    await this.invalidateVehicleCache(vehicleId);
+    await this.invalidateVehicleCache(vehicleId, vehicle.slug);
     return {
       message: 'Veículo desativado com sucesso.',
       vehicleId: vehicle.id,
@@ -772,9 +768,13 @@ export class VehiclesService {
     return vehicle;
   }
 
-  async invalidateVehicleCache(vehicleId: string) {
+  // O detalhe é cacheado pela chave usada na URL (id ou slug): apaga as duas.
+  async invalidateVehicleCache(vehicleId: string, slug?: string | null) {
+    const detailKeys = new Set([vehicleId, slug].filter(Boolean));
     await Promise.all([
-      this.cacheQueueService.del(`vehicles:detail:${vehicleId}`),
+      ...[...detailKeys].map((key) =>
+        this.cacheQueueService.del(`vehicles:detail:${key}`),
+      ),
       this.cacheQueueService.invalidateByPrefix('vehicles:list:'),
     ]);
   }
@@ -931,11 +931,13 @@ export class VehiclesService {
     const featuredUntil = featured
       ? new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000)
       : null;
-    return this.prisma.vehicle.update({
+    const vehicle = await this.prisma.vehicle.update({
       where: { id: vehicleId },
       data: { isFeatured: featured, featuredUntil } as any,
       select: { id: true, isFeatured: true, featuredUntil: true } as any,
     });
+    await this.cacheQueueService.invalidateByPrefix('vehicles:');
+    return vehicle;
   }
 
   async getHomeStats() {

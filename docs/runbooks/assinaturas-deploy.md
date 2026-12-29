@@ -269,3 +269,9 @@ Escolha o nível certo. Os três são independentes.
 - Avise o dono com: SHA implantado, `$TS` do dump, resultado do smoke e estado da flag.
 - Atualize o registro de infra: versão em produção (backend 2.29.0, frontend 2.28.0), tags de rollback e caminho do dump.
 - Se a cobrança foi ligada, anote a data e o resultado da verificação pós-ligar.
+
+## Segredos JWT (antes de qualquer deploy)
+
+- Conferir na VPS e no Render que `JWT_ACCESS_SECRET` e `JWT_REFRESH_SECRET` existem, têm 32+ caracteres, são diferentes e não são os publicados no repositório. Sem isso o backend não sobe.
+- Trocar qualquer um dos dois derruba as sessões: access e refresh tokens emitidos com o segredo antigo deixam de valer e todos os usuários precisam logar de novo.
+- Gerar valor novo com `openssl rand -base64 48`. Nunca colar o valor em chat, commit ou handoff.

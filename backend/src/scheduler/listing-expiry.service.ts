@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { EmailService } from '../email/email.service';
 import { FeaturedService } from '../featured/featured.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -12,17 +13,52 @@ export class ListingExpiryService {
     private readonly prisma: PrismaService,
     private readonly emailService: EmailService,
     private readonly featuredService: FeaturedService,
+    private readonly cacheQueueService: CacheQueueService,
   ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async expireListings() {
+    // updateMany não devolve as linhas afetadas: busca id/slug antes de
+    // desativar, para poder limpar o cache de detalhe de cada uma depois.
+    const now = new Date();
+    const toExpire: Array<{ id: string; slug: string | null }> = await (
+      this.prisma.vehicle as any
+    ).findMany({
+      where: {
+        expiresAt: { lte: now },
+        isActive: true,
+      },
+      select: { id: true, slug: true },
+    });
+
+    if (toExpire.length === 0) {
+      return;
+    }
+
     const result = await (this.prisma.vehicle as any).updateMany({
       where: {
-        expiresAt: { lte: new Date() },
+        // Restringe aos ids lidos acima: anúncio que vencesse entre a leitura
+        // e a escrita seria desativado sem ter o cache apagado. Ele fica para
+        // a próxima execução. As condições são repetidas para não desativar
+        // anúncio renovado nesse intervalo.
+        id: { in: toExpire.map((vehicle) => vehicle.id) },
+        expiresAt: { lte: now },
         isActive: true,
       },
       data: { isActive: false },
     });
+
+    // Sem isto, anúncio expirado pelo cron continua "visível" pelo cache
+    // (id e slug) até o TTL expirar — mesma classe de bug do TRI-02.
+    await Promise.all(
+      toExpire.flatMap((vehicle) => {
+        const keys = new Set([vehicle.id, vehicle.slug].filter(Boolean));
+        return [...keys].map((key) =>
+          this.cacheQueueService.del(`vehicles:detail:${key}`),
+        );
+      }),
+    );
+    await this.cacheQueueService.invalidateByPrefix('vehicles:list:');
 
     if (result.count > 0) {
       this.logger.log(`listings_expired count=${result.count}`);

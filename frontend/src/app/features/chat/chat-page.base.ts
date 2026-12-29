@@ -70,6 +70,7 @@ export abstract class ChatPageBase {
   protected isLoadingConversations = true;
   protected isLoadingMessages = false;
   protected isSending = false;
+  protected sendError = '';
   protected conversationSearchTerm = '';
   protected showUnreadOnly = false;
   protected sidebarProfile: Pick<PublicUserProfile, 'ratingAverage' | 'reviewsCount' | 'bio'> | null = null;
@@ -320,6 +321,7 @@ export abstract class ChatPageBase {
   }
 
   protected selectConversation(conversationId: string) {
+    this.sendError = '';
     if (
       this.selectedConversationId === conversationId &&
       this.messages.length
@@ -407,6 +409,7 @@ export abstract class ChatPageBase {
       length: content.length,
     });
     this.isSending = true;
+    this.sendError = '';
 
     this.chatApiService
       .sendMessage(conversationId, content)
@@ -425,6 +428,11 @@ export abstract class ChatPageBase {
         },
         error: (error) => {
           this.isSending = false;
+          // ValidationPipe devolve array de mensagens; o service, string.
+          const message = error?.error?.message;
+          this.sendError =
+            (Array.isArray(message) ? message[0] : message) ||
+            'Não foi possível enviar a mensagem.';
           this.logger.error('chat-page', 'send_message_failed', {
             conversationId,
             message: error?.message ?? 'Erro desconhecido',

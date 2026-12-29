@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateReportDto } from './dto/create-report.dto';
@@ -8,6 +9,7 @@ export class ReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
+    private readonly cacheQueueService: CacheQueueService,
   ) {}
 
   async createReport(reporterId: string, dto: CreateReportDto) {
@@ -120,10 +122,19 @@ export class ReportsService {
     });
 
     if (action === 'RESOLVE') {
-      await this.prisma.vehicle.update({
+      const vehicle = await this.prisma.vehicle.update({
         where: { id: report.vehicleId },
         data: { isActive: false, isPublished: false },
       });
+
+      // Mesmo bug do TRI-02 por outra porta: sem isso, o anúncio removido
+      // por denúncia procedente continua visível pelo cache (id e slug)
+      // até o TTL expirar.
+      await this.cacheQueueService.del(`vehicles:detail:${vehicle.id}`);
+      if (vehicle.slug) {
+        await this.cacheQueueService.del(`vehicles:detail:${vehicle.slug}`);
+      }
+      await this.cacheQueueService.invalidateByPrefix('vehicles:list:');
     }
 
     await this.prisma.auditLog.create({

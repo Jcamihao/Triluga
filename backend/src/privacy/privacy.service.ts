@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrivacyRequestStatus, UserStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
+import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { revokeSessionData, SessionService } from '../auth/session.service';
 import { CreatePrivacyRequestDto } from './dto/create-privacy-request.dto';
 import { UpdatePrivacyPreferencesDto } from './dto/update-privacy-preferences.dto';
 
@@ -10,6 +12,8 @@ export class PrivacyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly cacheQueueService: CacheQueueService,
+    private readonly sessionService: SessionService,
   ) {}
 
   getPolicySummary() {
@@ -290,7 +294,7 @@ export class PrivacyService {
           status: UserStatus.BLOCKED,
           emailVerified: false,
           emailVerificationToken: null,
-          refreshTokenHash: null,
+          ...revokeSessionData(),
           lastLoginAt: null,
           analyticsConsentGranted: false,
         },
@@ -310,5 +314,10 @@ export class PrivacyService {
         },
       }),
     ]);
+
+    this.sessionService.notifyRevoked(userId);
+
+    // Nome, foto e bio do titular estão no detalhe e nas listas em cache.
+    await this.cacheQueueService.invalidateByPrefix('vehicles:');
   }
 }

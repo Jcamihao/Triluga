@@ -338,6 +338,9 @@
             >{{ reply }}</button>
           </div>
 
+          <p *ngIf="sendError" role="alert" class="px-2 pb-2 text-sm font-bold text-red-600">
+            {{ sendError }}
+          </p>
           <form
             class="flex items-end gap-4 max-w-5xl mx-auto"
             (ngSubmit)="sendMessage()"

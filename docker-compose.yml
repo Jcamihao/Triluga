@@ -70,9 +70,9 @@ services:
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
       DATABASE_URL: ${DATABASE_URL:-postgresql://triluga:triluga@postgres:5432/triluga?schema=public}
       SHADOW_DATABASE_URL: ${SHADOW_DATABASE_URL:-postgresql://triluga:triluga@postgres:5432/triluga_shadow?schema=public}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-triluga_access_secret}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Defina JWT_ACCESS_SECRET no .env (openssl rand -base64 48)}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-triluga_refresh_secret}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Defina JWT_REFRESH_SECRET no .env (openssl rand -base64 48)}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
       PLATFORM_FEE_RATE: ${PLATFORM_FEE_RATE:-0.12}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}

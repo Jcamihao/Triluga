@@ -8,6 +8,7 @@ import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { EmailService } from '../email/email.service';
 import { PrivacyService } from '../privacy/privacy.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { revokeSessionData, SessionService } from '../auth/session.service';
 import { buildPricing } from '../vehicles/rental-pricing';
 
 @Injectable()
@@ -17,6 +18,7 @@ export class AdminService {
     private readonly cacheQueueService: CacheQueueService,
     private readonly privacyService: PrivacyService,
     private readonly emailService: EmailService,
+    private readonly sessionService: SessionService,
   ) {}
 
   async getDashboard() {
@@ -100,16 +102,24 @@ export class AdminService {
   }
 
   async blockUser(userId: string) {
-    return this.prisma.user.update({
+    const user = await this.prisma.user.update({
       where: { id: userId },
-      data: { status: UserStatus.BLOCKED },
+      data: { status: UserStatus.BLOCKED, ...revokeSessionData() },
       include: { profile: true },
     });
+
+    // Bloqueio revoga as sessões: derruba os sockets já abertos.
+    this.sessionService.notifyRevoked(userId);
+    return user;
   }
 
   async deleteUser(userId: string) {
-    await this.cacheQueueService.invalidateByPrefix('vehicles:list:');
-    return this.prisma.user.delete({ where: { id: userId } });
+    const user = await this.prisma.user.delete({ where: { id: userId } });
+    this.sessionService.notifyRevoked(userId);
+    // Os anúncios saem em cascata: apaga listas e detalhes (depois do delete,
+    // para uma leitura concorrente não recriar o cache com o dado antigo).
+    await this.cacheQueueService.invalidateByPrefix('vehicles:');
+    return user;
   }
 
   async deactivateVehicle(vehicleId: string) {
@@ -121,16 +131,29 @@ export class AdminService {
       },
     });
 
+    // Detalhe é cacheado pela chave usada na URL (id ou slug): apaga as duas,
+    // senão o anúncio desativado pelo admin continua visível pelo slug.
     await this.cacheQueueService.del(`vehicles:detail:${vehicleId}`);
+    if (vehicle.slug) {
+      await this.cacheQueueService.del(`vehicles:detail:${vehicle.slug}`);
+    }
     await this.cacheQueueService.invalidateByPrefix('vehicles:list:');
 
     return vehicle;
   }
 
   async deleteVehicle(vehicleId: string) {
+    const vehicle = await this.prisma.vehicle.delete({
+      where: { id: vehicleId },
+    });
+
     await this.cacheQueueService.del(`vehicles:detail:${vehicleId}`);
+    if (vehicle.slug) {
+      await this.cacheQueueService.del(`vehicles:detail:${vehicle.slug}`);
+    }
     await this.cacheQueueService.invalidateByPrefix('vehicles:list:');
-    return this.prisma.vehicle.delete({ where: { id: vehicleId } });
+
+    return vehicle;
   }
 
   async getPrivacyRequests() {
@@ -194,6 +217,8 @@ export class AdminService {
         data: { isFeatured: true, featuredUntil: expiresAt } as any,
       }),
     ]);
+
+    await this.cacheQueueService.invalidateByPrefix('vehicles:');
 
     if (order.user?.profile?.fullName) {
       this.emailService

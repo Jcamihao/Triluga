@@ -7,8 +7,11 @@ import {
   map,
   Observable,
   of,
+  retry,
   shareReplay,
   tap,
+  throwError,
+  timer,
 } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthResponse, Profile, User, UserRole } from '../models/domain.models';
@@ -198,6 +201,16 @@ export class AuthService {
     this.restoreSessionRequest$ = this.http
       .post<AuthResponse>(`${environment.apiBaseUrl}/auth/refresh`, {})
       .pipe(
+        // Aba que perdeu a corrida de refresh recebe 401 (token já rotacionado
+        // pela outra aba). O cookie novo já está no navegador: uma nova tentativa basta.
+        // O atraso aleatório evita que várias abas perdedoras colidam de novo.
+        retry({
+          count: 1,
+          delay: (error) =>
+            error?.status === 401
+              ? timer(500 + Math.random() * 700)
+              : throwError(() => error),
+        }),
         tap({
           next: (response) => {
             this.logger.info('auth', 'restore_session_succeeded', {

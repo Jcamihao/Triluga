@@ -5,7 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { NotificationType } from '@prisma/client';
+import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PUBLIC_AUTHOR_SELECT } from '../common/constants/public-author.constant';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CreateUserReviewDto } from './dto/create-user-review.dto';
@@ -15,6 +17,7 @@ export class ReviewsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: NotificationsService,
+    private readonly cacheQueueService: CacheQueueService,
   ) {}
 
   async create(authorId: string, dto: CreateReviewDto) {
@@ -70,6 +73,7 @@ export class ReviewsService {
         reviewsCount: aggregate._count.rating,
       },
     });
+    await this.cacheQueueService.invalidateByPrefix('vehicles:');
 
     await this.notificationsService.create({
       userId: vehicle.ownerId,
@@ -133,9 +137,7 @@ export class ReviewsService {
       where: { vehicleId },
       include: {
         author: {
-          include: {
-            profile: true,
-          },
+          select: PUBLIC_AUTHOR_SELECT,
         },
       },
       orderBy: {

@@ -1,6 +1,6 @@
 # HANDOFF — Triluga
 
-Última atualização: 2026-11-13. Quem continuar o trabalho deve ler este arquivo inteiro, depois o plano de assinaturas, e atualizar este arquivo ao fim de cada task.
+Última atualização: 2026-12-29. Quem continuar o trabalho deve ler este arquivo inteiro, depois o plano de assinaturas, e atualizar este arquivo ao fim de cada task.
 
 ## 1. Projeto
 
@@ -9,10 +9,15 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 ## 2. Repositório
 
 - Caminho local: `/home/caminhao/coding/codeStage/Triluga`
-- Remoto: `git@github.com:Jcamihao/Triluga.git` (origin). Branch: `master`.
+- Remoto: `git@github.com:Jcamihao/Triluga.git` (origin). Branch principal: `master`.
 - Convenção de commit: Conventional Commits em português (`feat(billing): ...`, `fix(preco): ...`, `docs/chore: ...`), com o trailer `Co-Authored-By` do agente. Caminhos explícitos no `git add`; nunca `--amend`, `reset`, `rebase` nem `add -A`. `index.lock` = esperar e repetir.
-- Estado do git em 2026-11-13: único item pendente é `docs/superpowers/plans/2026-11-13-assinaturas.md` (não rastreado) e este handoff. Tasks 1 e 2 do billing commitadas (ver seção 6).
-- Último commit: `a4755c2 docs(preco): release v2.9.0 alinhada ao frontend corrigido`. Os anteriores são a entrega do preço por diária (v2.9.0).
+- **Regras de git (regra do dono, 2026-11-18):**
+  - `master` = produção; só recebe merge de `develop` quando o dono pedir explicitamente (`--no-ff`, testes, tag `vX.Y.Z`, push).
+  - `develop` = testes; nunca commit direto de feature ou correção.
+  - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
+  - Nunca force push. Deploy e flag de produção só com pedido explícito.
+- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. A `fix/pentest-tri-01-a-09` (TRI-01 a TRI-09) foi mergeada em `develop` em 2026-12-29 e apagada.
+- `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 ainda **não passou por revisão**. Revisar antes de levar `develop` para `master`.
 
 ## 3. Stack
 
@@ -24,6 +29,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 ## 4. Como rodar
 
 - Variáveis de ambiente do Asaas (só nomes): `ASAAS_API_KEY`, `ASAAS_BASE_URL` (padrão sandbox `https://api-sandbox.asaas.com/v3`), `ASAAS_WEBHOOK_TOKEN`, `ASAAS_TIMEOUT_MS`, `FRONTEND_URL`. Novas (já nos arquivos de exemplo, compose e render): `BILLING_ENABLED` e `BILLING_PRICE_{PROFESSIONAL,FLEET}_{MONTHLY,YEARLY}`. O `docker-compose.yml` só repassa o que está na lista `environment`; `render.yaml`, `.env.example` e `backend/.env.example` também precisam listar.
+- Segredos JWT (só nomes): `JWT_ACCESS_SECRET` e `JWT_REFRESH_SECRET`. Obrigatórios em qualquer ambiente: ausentes, vazios, com menos de 32 caracteres, publicados no repositório, placeholder `TROCAR_...` ou iguais derrubam o boot do backend. Gerar com `openssl rand -base64 48`. O `docker-compose.yml` falha ao subir sem eles. Testes usam segredos fixos em `backend/test/jest-env.setup.ts`.
 - Backend (em `backend/`): `npx jest`, `npx tsc --noEmit -p tsconfig.json`, `npm run lint:ci`, `npm run build`.
 - Frontend (em `frontend/`): `CHROME_BIN=$(ls ~/.cache/puppeteer/chrome/*/chrome-linux64/chrome | head -1) npx ng test --watch=false --browsers=ChromeHeadless` e `npx ng build`. Há 3 falhas conhecidas e antigas em `RegisterPageComponent` (`formatPhone is not a function`); não são do billing.
 - Linha de base verificada em 2026-11-13: backend `jest` = 14 suítes, 275 testes (antes do billing). Após a Task 4: 22 suítes, 383 testes, todos verdes; `tsc` e `lint:ci` limpos. `npm run build` do backend verde após a Task 4. Frontend **não foi rodado** nesta sessão.
@@ -42,9 +48,19 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - **Drift pré-existente de migrations (decisão do dono, fora do plano):** `Report`, `AuditLog`, `FeaturedOrder` e algumas colunas existem no `schema.prisma` mas nenhuma migration as cria (a produção nasceu parcialmente de `db push`; o `backend/Dockerfile` contorna no start). Um `migrate deploy` em banco zerado não cria essas tabelas. A migration de billing intencionalmente não inclui esse drift. Última migration: `20261015120000_vehicle_daily_rate_min_rental`.
 - O `AsaasClient` está em `backend/src/asaas/asaas.client.ts` (módulo `AsaasModule`), hoje só com métodos do destaque PIX; a Task 6 acrescenta checkout recorrente e assinatura.
 - Ambiente: nenhum servidor, container ou banco de assinatura foi subido nesta sessão. Não verificado: webhook real do Asaas (payload e header reais nunca vistos), checkout recorrente na conta de produção do Asaas do Triluga.
+- **Segurança/Cloudflare (2026-11-16):** detalhe completo e status por tarefa em `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md` (fonte viva, não duplicar aqui). Resumo: Fase 0 (exposição do VPS) e A.1–A.3 (`trust proxy`, Swagger atrás de flag, `x-request-id` validado) feitas, revisadas e já em `master` local (não enviadas ao remoto ainda). A.4 (limites por rota e por usuário) tem o dev (haiku) pronto em 3 commits locais (`4ad3783`, `5f363de`, `d806bcc`) em `master`; **a revisão sonnet da A.4 foi PAUSADA** para priorizar o item abaixo, a pedido do dono.
+- **Pentest de 2026-11-02 reaberto (2026-11-16):** comparei `docs/reports/2026-11-02-carga-pentest-triluga.md` (9 falhas confirmadas, TRI-01 a TRI-09) com o código atual: nenhuma foi corrigida, os arquivos apontados não mudaram. Produção (VPS) roda esse código com usuários reais. Achado novo, mais grave que o relatório original: a exposição de TRI-01 (hash de senha, hash de refresh token, CPF, endereço do autor de uma avaliação) não é só em `GET /reviews/vehicle/:id`; o MESMO padrão existe em `vehicles.service.ts:findOne` (usado por `GET /vehicles/:id`, página pública mais visitada, com resultado cacheado no Redis). Dono decidiu corrigir as 9 agora, antes de continuar a fila de segurança/Cloudflare. Trabalho em andamento na branch `fix/pentest-tri-01-a-09` (ver bloco "Branch de trabalho" na seção 2).
+- **TRI-01 FEITO em 2026-11-16** (dev `35868ea`; revisão sonnet `9f05526`, 17 mutantes todos mortos; relatório em `docs/reports/seguranca/review-tri01.md`; jest 41 suítes / 811 testes, tsc, lint:ci e build limpos, conferido pelo agente principal). `reviews.service.ts:listByVehicle` (rota pública) vazava de fato `passwordHash`, `refreshTokenHash`, CPF e e-mail do autor da avaliação; corrigido com `PUBLIC_AUTHOR_SELECT`. `vehicles.service.ts:findOne` NÃO vazava na resposta (o `mapVehicleDetail` já reduzia a `id+fullName` antes do cache); a troca lá e no `owner` (CPF em memória, `PUBLIC_OWNER_SELECT`) é defesa em profundidade, não correção de vazamento real — eu tinha presumido o contrário sem checar o mapper; o revisor confirmou com leitura de código. **Achados para o dono decidir, não corrigidos:** `owner.phone` sai público no detalhe do anúncio (parece intencional, contato do vendedor); o mesmo padrão de CPF-em-memória sem vazamento real se repete em outros métodos de `vehicles.service.ts` e em `favorites`/`chat`/`profiles.service.ts` (candidatos a defesa em profundidade, não auditados); `chat.service.ts` expõe o e-mail do outro participante autenticado da conversa (provável intencional).
+
+- **TRI-02 FEITO em 2026-12-29** (`b8700ca` e o commit de invalidação de cache; revisão sonnet em `docs/reports/seguranca/review-tri02.md`, 40 mutantes). Conferido pelo agente principal: jest 46 suítes / 833 testes, tsc, lint:ci e build limpos. **Não verificado:** Redis, banco e servidor reais, `pentest.cjs`, frontend. **Risco residual:** `findOne` simultâneo à despublicação ou falha do Redis deixam cache velho até o TTL (300 s); editar perfil/avatar do dono e upload parcial de fotos não invalidam. **Decisões do dono:** o dono recebe 404 no próprio rascunho (manter?); avaliações (ler e criar) não exigem `isPublished`; usuário bloqueado ou anonimizado segue com anúncios publicados.
+- **TRI-06 FEITO em 2026-12-29** (dev haiku; revisão sonnet em `docs/reports/seguranca/review-tri06.md`). O backend recusa subir com segredo JWT ausente, com menos de 32 caracteres, publicado, placeholder ou com os dois iguais; papel e e-mail vêm do banco. Conferido pelo agente principal: jest 48 suítes / 861 testes, tsc, lint:ci e build limpos. **Não verificado:** segredos da VPS, e2e, `run-e2e.js` (só sintaxe). Sem checagem de entropia. **ANTES DO DEPLOY:** conferir os dois segredos na VPS; segredo fraco impede o boot e trocar derruba as sessões.
+- **TRI-03 FEITO em 2026-12-29** (`26aca1a`; detalhe na seção TRI-03 no fim do arquivo).
+- **TRI-04 e TRI-05 FEITOS em 2026-12-29** (`review-tri04-05.md`; jest 909 testes, tsc, lint:ci e build limpos; detalhe na seção própria deste arquivo). Sem adapter Redis no socket.io: só vale para uma instância.
+- **TRI-08 FEITO em 2026-12-29** (detalhe na seção TRI-08 no fim do arquivo; revisão em `docs/reports/seguranca/review-tri08.md`; jest 936 testes, tsc, lint:ci e build limpos). **Próximo:** TRI-07/09.
 
 ## 7. O que falta (ordem do plano)
 
+0. **Prioridade atual (decisão do dono, 2026-11-16):** corrigir as 9 falhas do pentest de 2026-11-02 (TRI-01 a TRI-09, nenhuma corrigida; branch `fix/pentest-tri-01-a-09`). Depois disso: terminar a revisão sonnet da A.4 (pausada) e seguir `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md` (Fases B, C, D). Só então os itens de billing abaixo.
 1. Fase 1 (sem cobrar): ~~T1 catálogo e acesso~~ (feita); ~~T2 schema, migration e `EntitlementsService`~~ (feita); ~~T3 limite ao criar/republicar~~ (feita); ~~T4 `BillingService`, rotas de leitura e concessões~~ (feita).
 2. Fase 2 (cobrança): ~~T5 mover `AsaasClient`~~ (feita); T6 checkout recorrente e assinatura no cliente; T7 assinar, sincronizar, cancelar; T8 webhook e convivência com o do destaque.
 3. Fase 3: T9 serviço e aviso de limite no frontend; T10 página `/plano`; T11 admin e preços na landing; T12 ponta a ponta, sandbox real, docs, versões (v2.10.0).
@@ -57,6 +73,16 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - O Asaas recusa `localhost` nas URLs de retorno do checkout e exige `items` e `subscription.nextDueDate` no corpo (validado no sandbox do Lumen).
 - Os dois webhooks (destaque e billing) recebem eventos `PAYMENT_*` do mesmo Asaas; cada um precisa ignorar o que não é dele.
 - Nada hoje escreve `Vehicle.expiresAt`, então o job de vencimento não desativa nada ainda.
+
+> **Antes do deploy:** nenhuma migration cria `User.emailVerified` (conferido por grep em 2026-12-29). Banco criado só com `migrate deploy` dá 500 no cadastro. Conferir a coluna no banco da VPS.
+
+## Pentest TRI-01 a TRI-09: concluído em 2026-12-29
+
+- TRI-07 e TRI-09 feitos (`docs/reports/seguranca/review-tri07-09.md`): jest 962 testes; tsc, lint:ci e builds limpos; Karma 133 ok e 3 falhas antigas.
+- **Decisão do dono (2026-12-29):** HEIC, GIF e AVIF são recusados com 400.
+- **Pendente, pode expor dado de usuário:** o código antigo gravava o arquivo cru (`sharp` não carregava). Uploads já em produção podem ter EXIF/GPS e, em fotos de veículo, SVG com script. Storage não foi consultado. Decidir o reprocessamento.
+- **Outros pendentes:** atualizar o multer; conferir a RAM da VPS (pico de ~900 MB com 6 uploads de 64 MP); testar upload por iPhone.
+- **Antes do deploy:** segredos JWT fortes; coluna `User.emailVerified` no banco; todas as sessões caem uma vez.
 
 ## 9. Decisões abertas do dono (perguntar, não decidir)
 
@@ -85,3 +111,52 @@ O dono quer proteger o app contra ataques e DDoS usando Cloudflare (plano gratui
 ## Revisão das docs (2026-11-16)
 
 A pedido do dono, as docs foram comparadas com o código. Atualizadas: `README.md` (estrutura de módulos, tabela de rotas do frontend, endpoints gerados a partir dos controllers reais, tabela de documentos), `backend/README.md` e `frontend/README.md` (estavam na versão 2.1.0 e sem destaque, assinaturas, denúncias, auditoria), e removidos `docs/deploy-render.md` e `docs/deploy-vercel-railway.md` (o dono confirmou em 2026-11-16 que não usa Render nem Vercel; a produção roda na VPS com Docker Compose e nginx). `render.yaml` e `frontend/vercel.json` continuam no repositório como configuração morta: remover é decisão do dono. Conferidos e sem mudança: `DESIGN_SYSTEM.md` (tokens batem com `frontend/src/styles.scss`) e `docs/qa-playbook.md` (já cobre preço por diária e assinaturas; o PDF não foi regenerado). **Não atualizado por depender do dono:** `docs/privacy-policy.md`, `docs/data-retention.md` e `docs/lgpd-operations.md` não citam o Asaas, o destaque pago nem as assinaturas (o app guarda `Subscription` e `BillingEvent` com payload sanitizado e nunca vê dados de cartão); o texto legal e os prazos de retenção são decisão do dono. `docs/wireframes.md` e `docs/ios-capacitor.md` não foram revisados em profundidade. O `package.json` da raiz continua em 2.5.0 (só orquestra scripts).
+
+## TRI-03: replay de refresh token (2026-12-29, branch fix/pentest-tri-01-a-09)
+
+- Causa: bcrypt do JWT inteiro só considera 72 bytes; token antigo casava com o hash do novo.
+- Correção (sem migration, reaproveita `User.refreshTokenHash`): refresh token leva `sid` (fixo na sessão) e `jti` (novo a cada emissão). A coluna guarda `sid:sha256(atual):sha256(anterior):epochMsDaRotacao`. Rotação atômica via `updateMany`. Replay (token da mesma sessão já substituído, fora da janela de 10 s) revoga a sessão (`refreshTokenHash` null e `tokenVersion` + 1).
+- Código: `backend/src/auth/auth.service.ts` (refresh, rotateRefreshToken, logout, issueTokens, signTokens); `backend/src/common/interfaces/jwt-payload.interface.ts`; frontend `core/services/auth.service.ts` (retry de 1x com atraso aleatório de 500 a 1200 ms no refresh de 401, para a aba perdedora da corrida).
+- Testes: `backend/src/auth/auth.service.refresh-rotation.spec.ts` (casos a, b, c, d, corrida, formato bcrypt, malformado, prefixo longo, logout por sid, concorrência) e `frontend/src/app/core/services/auth.service.spec.ts`.
+- Verificado (revisão): jest 881/881, tsc, lint:ci, nest build, ng build; ng test 133 ok e 3 falhas antigas em RegisterPageComponent; integração real com Postgres descartável. Detalhes e limites em `docs/reports/seguranca/review-tri03.md`. Ainda sem commit.
+- Não verificado: fluxo real no navegador com duas abas; comportamento com cookie em produção.
+- Efeito no deploy: todas as sessões caem uma vez (valor antigo em bcrypt é recusado sem revogar; usuário faz login de novo). Ver `docs/runbooks/tri-03-refresh-rotation-deploy.md`.
+
+## TRI-04 e TRI-05: sessão única e revogação (2026-12-29, branch fix/pentest-tri-01-a-09)
+
+- Validação única em `backend/src/auth/session.service.ts` (`SessionService`): usuário existe, status != BLOCKED, tokenVersion igual ao do banco. Role e e-mail vêm do banco. Usada por JwtStrategy (REST), refresh (BLOCKED vira 401 sem emitir) e ChatGateway (handshake e cada `chat:send`/`chat:join`). Falha de banco vira erro (500 no REST; no chat o evento é recusado e o socket é mantido), nunca 401.
+- Revogação: bloqueio, reset de senha, replay de refresh, anonimização LGPD e exclusão chamam `notifyRevoked`. O ChatGateway escuta e derruba os sockets da sala `session:<id>`, na qual o socket entra antes de o banco ser lido (essa sala não recebe broadcasts). Revogar grava `revokeSessionData()` (refreshTokenHash null, tokenVersion + 1).
+- Testes: `session.service.spec.ts`, `jwt.strategy.spec.ts`, `auth.service.refresh-rotation.spec.ts`, `chat.gateway.spec.ts`, `admin.service.spec.ts`, `privacy.service.spec.ts`. Backend: jest 909 verdes, tsc, lint:ci e build verdes.
+- Frontend: sem mudança. O socket.io-client não reconecta sozinho após `io server disconnect`, e `connect()` só roda em bootstrap/refresh (sem loop).
+- Verificado: nenhuma rota pública usa token opcional (`@Public` não popula `req.user`); nada a corrigir ali.
+- Corrida handshake x revogação: fechada em uma instância (sala de sessão e checagem de `client.disconnected` após cada espera).
+- Limites: não há adapter Redis no socket.io, então com mais de uma instância do backend a derrubada só alcança os sockets da instância que revogou (o envio de eventos continua sendo recusado). Um socket já aberto não cai quando o access token expira, e o logout não revoga sockets de outros dispositivos.
+- Fora de escopo (decisão do dono): anúncios de usuário bloqueado continuam publicados.
+- Verificado (revisão): integração real com o backend compilado, Postgres descartável e socket.io-client; relatório em `docs/reports/seguranca/review-tri04-05.md`.
+- Não verificado: navegador e produção.
+- Não commitado.
+
+## TRI-08: avatar de outro usuário apagado (2026-12-29, branch fix/pentest-tri-01-a-09)
+
+- `PATCH /profiles/me` só aplica `avatarUrl: null` (remover foto). Outra string é ignorada sem erro; o front reenvia a URL atual e não define avatar por PATCH.
+- Upload de avatar grava em `users/<userId>/<uuid>.<ext>` (`StorageService.uploadPublicFile(file, 'users', ownerId)`). Fotos de veículo seguem em `vehicles/`.
+- Antes de apagar o avatar antigo, a chave precisa ser `users/<eu>/...` ou legado `users/<arquivo>` sem outro perfil apontando (busca pelo nome do arquivo, `contains`). Origem, query, fragmento, `..`, `%2F` e chave fora do padrão são recusados. Único caminho de exclusão de cliente é o avatar; `deleteObject` só recebe chave vinda do banco (fotos de veículo).
+- Testes: `backend/src/profiles/profiles.service.spec.ts` (replay do ataque, legado próprio e compartilhado, chave de outro, vehicles/, traversal).
+- Revisão: replay contra o backend compilado, Postgres descartável e storage S3 falso, com 28 checagens verdes (o código antigo falha no mesmo roteiro); 13 mutantes mortos.
+- **Achado à parte, anterior a esta correção:** nenhuma migration cria `User.emailVerified` (está no `schema.prisma`). Banco novo com `prisma migrate deploy` dá 500 no cadastro. Conferir a VPS antes do deploy.
+- **Não verificado:** MinIO/R2 real, `pentest.cjs` contra servidor, frontend. **Risco residual:** avatares legados já apontando para chave de outro usuário continuam no perfil dele; não são migrados. Sem migration.
+
+## Pentest TRI-07 e TRI-09 (branch fix/pentest-tri-01-a-09, não commitado)
+
+Relatório de origem: `docs/reports/2026-11-02-carga-pentest-triluga.md`.
+
+- **TRI-07 (limite de mensagem no WebSocket):** a validação passou para `ChatService.sendMessage`, único ponto que persiste (HTTP e `chat:send` passam por ele). Regras: `content` precisa ser string; não pode ser vazio/só espaços; até `CHAT_MESSAGE_MAX_LENGTH` = 2000 caracteres (constante em `chat/dto/send-chat-message.dto.ts`, usada também no DTO); `conversationId` precisa ser string. O gateway devolve ao cliente só mensagens de `HttpException`; qualquer outro erro vira "Nao foi possivel enviar.".
+- **TRI-09 (upload de imagem):** `StorageService` decodifica o conteúdo com sharp (`failOn: 'error'`, limite de 64 M de pixels, decodificação completa via `stats()`). Formatos aceitos: JPEG, PNG, WebP (os que o app aceita hoje). O limite de pixels passou a 64 M na revisão (fotos de 48/50 MP). SVG, GIF, AVIF, HEIC e texto são recusados com 400. Saída sempre WebP, com extensão `.webp` e Content-Type `image/webp` vindos do formato gerado, nunca do cliente. Não há mais caminho que grave o buffer original. Upload de fotos de veículo valida todas as fotos antes de gravar qualquer uma.
+- **Achado grave encontrado no caminho:** o código antigo usava `import sharp from 'sharp'` sem `esModuleInterop`. Compilava para `sharp_1.default` (undefined), o erro caía no `catch` e o arquivo original era gravado. Ou seja, em produção nenhuma imagem era reencodada. Corrigido com `import * as sharp from 'sharp'`.
+- **Mudança de comportamento para revisar:** fotos de veículo em HEIC/GIF/AVIF, antes gravadas cruas, agora dão 400. No iPhone, o seletor `accept="image/*"` pode enviar HEIC. O front já mostra a mensagem de erro do servidor nos uploads de perfil e de anúncio. Sem mudança no front.
+- **Testes:** `storage/storage.service.spec.ts`, `chat/chat.service.send-validation.spec.ts`, `chat/chat.gateway.send-validation.spec.ts`, `vehicle-images/vehicle-images.batch-validation.spec.ts`. Ajustados: `profiles/profiles.service.spec.ts` (usava buffer falso) e `vehicle-images/vehicle-images.service.spec.ts` (mock sem `assertImageContent`).
+- **Revisão (relatório em `docs/reports/seguranca/review-tri07-09.md`):** contagem de caracteres por code point; DTO HTTP não converte mais número/objeto em string; caractere nulo, arquivo vazio e injeção de log corrigidos; `maxHttpBufferSize` de 100 KB; limites de `files`/`fields` no multer; o chat do frontend agora mostra o erro de envio.
+- **Verificado:** jest 56 suites / 962 testes verdes; `tsc --noEmit`, `lint:ci` e `nest build` limpos; build do frontend ok; integração com o backend compilado, Postgres descartável, socket.io-client e S3 falso sem falhas.
+- **Antes do deploy, decidir:** os arquivos já gravados em produção são os originais (com EXIF/GPS e, em fotos de veículo, possivelmente SVG). A correção não os reprocessa.
+- **Não verificado:** upload real contra MinIO/R2, imagem Docker de produção, tela do chat no navegador e o que o iPhone real envia.
+- **Pendências:** rate limit por usuário do upload de imagem não foi tratado nesta rodada.

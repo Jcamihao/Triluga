@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CacheQueueService } from '../cache-queue/cache-queue.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AsaasClient, AsaasClientError } from '../asaas/asaas.client';
 import { FeaturedService } from './featured.service';
@@ -106,6 +107,7 @@ describe('FeaturedService', () => {
   let prisma: ReturnType<typeof buildPrisma>;
   let asaas: ReturnType<typeof buildAsaas>;
   let service: FeaturedService;
+  let cache: { invalidateByPrefix: jest.Mock };
   let configGet: jest.Mock;
   let warnSpy: jest.SpyInstance;
   let errorSpy: jest.SpyInstance;
@@ -114,12 +116,14 @@ describe('FeaturedService', () => {
     jest.useFakeTimers({ now: new Date('2026-10-11T15:00:00Z') });
     prisma = buildPrisma();
     asaas = buildAsaas();
+    cache = { invalidateByPrefix: jest.fn().mockResolvedValue(undefined) };
     configGet = jest.fn();
     const config = { get: configGet } as unknown as ConfigService;
     service = new FeaturedService(
       prisma as unknown as PrismaService,
       asaas as unknown as AsaasClient,
       config,
+      cache as unknown as CacheQueueService,
     );
     warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
@@ -1008,6 +1012,7 @@ describe('FeaturedService', () => {
           },
         });
         expect(errorSpy).not.toHaveBeenCalled();
+        expect(cache.invalidateByPrefix).toHaveBeenCalledWith('vehicles:');
       });
 
       it('keeps a later existing featuredUntil (never shortens) while the order gets now + durationDays', async () => {
@@ -1219,6 +1224,7 @@ describe('FeaturedService', () => {
         expect(prisma.featuredOrder.updateMany).toHaveBeenCalledTimes(1);
         expect(prisma.vehicle.update).not.toHaveBeenCalled();
         expect(errorSpy).not.toHaveBeenCalled();
+        expect(cache.invalidateByPrefix).not.toHaveBeenCalled();
       });
     });
 
@@ -1613,6 +1619,15 @@ describe('FeaturedService', () => {
         },
         data: { isFeatured: false, featuredUntil: null },
       });
+    });
+
+    it('limpa o cache só quando algum veículo perde o destaque', async () => {
+      await service.expireFeaturedListings(now);
+      expect(cache.invalidateByPrefix).not.toHaveBeenCalled();
+
+      prisma.vehicle.updateMany.mockResolvedValue({ count: 1 });
+      await service.expireFeaturedListings(now);
+      expect(cache.invalidateByPrefix).toHaveBeenCalledWith('vehicles:');
     });
 
     it('never targets vehicles with featuredUntil null (manual forever-feature)', async () => {
