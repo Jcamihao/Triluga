@@ -1,6 +1,6 @@
 # HANDOFF — Triluga
 
-Última atualização: 2026-11-13. Quem continuar o trabalho deve ler este arquivo inteiro, depois o plano de assinaturas, e atualizar este arquivo ao fim de cada task.
+Última atualização: 2026-12-29. Quem continuar o trabalho deve ler este arquivo inteiro, depois o plano de assinaturas, e atualizar este arquivo ao fim de cada task.
 
 ## 1. Projeto
 
@@ -11,9 +11,13 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - Caminho local: `/home/caminhao/coding/codeStage/Triluga`
 - Remoto: `git@github.com:Jcamihao/Triluga.git` (origin). Branch principal: `master`.
 - Convenção de commit: Conventional Commits em português (`feat(billing): ...`, `fix(preco): ...`, `docs/chore: ...`), com o trailer `Co-Authored-By` do agente. Caminhos explícitos no `git add`; nunca `--amend`, `reset`, `rebase` nem `add -A`. `index.lock` = esperar e repetir.
-- **Branches por feature/fix (regra do dono, 2026-11-16):** feature nova = `feature/<nome>`, correção = `fix/<nome>`, sempre a partir da `master` atualizada. Merge na `master` só com aprovação explícita do dono ("aprovo"); depois do aprovo, merge `--no-ff`, testes de novo, tag `vX.Y.Z` anotada e push de `master` + tag. **Exceção registrada:** a frente de segurança/Cloudflare (Fase 0, A1–A4) começou e já foi parcialmente empurrada direto para `master` ANTES dessa regra existir nesta sessão; ela continua nesse fluxo até fechar a Fase B (não foi retroagida, pois já tem histórico em `master` local não enviado — reescrever arriscaria perder trabalho). Todo trabalho novo a partir de 2026-11-16 usa branch própria.
-- **Branch de trabalho atual:** `fix/pentest-tri-01-a-09`, tipo **fix**, criada a partir de `master` local (que já inclui os commits locais não enviados de A.1–A.4 da frente de segurança). Ainda não enviada ao remoto. Merge na `master` **aguardando aprovação do dono** — só peço depois que as 9 correções abaixo estiverem prontas, testadas e revisadas.
-- Estado do git: `master` local está 6+ commits adiante do `origin/master` (frente de segurança 0/A.1–A.4), ainda sem push desta sessão. A branch de correção parte desse ponto. Ver seção 6 para o commit mais recente real (este topo do arquivo fica desatualizado entre revisões; seção 6 é a fonte viva).
+- **Regras de git (regra do dono, 2026-11-18):**
+  - `master` = produção; só recebe merge de `develop` quando o dono pedir explicitamente (`--no-ff`, testes, tag `vX.Y.Z`, push).
+  - `develop` = testes; nunca commit direto de feature ou correção.
+  - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
+  - Nunca force push. Deploy e flag de produção só com pedido explícito.
+- **Branch de trabalho atual:** `fix/pentest-tri-01-a-09`, tipo **fix**, base `develop` (criada a partir de `master` local antes da regra), enviada ao remoto. Fica aberta até fechar as 9 correções; depois merge em `develop`.
+- Estado do git (2026-12-29): `master` local 3 commits adiante de `origin/master`, sem push.
 
 ## 3. Stack
 
@@ -46,6 +50,9 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 - **Segurança/Cloudflare (2026-11-16):** detalhe completo e status por tarefa em `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md` (fonte viva, não duplicar aqui). Resumo: Fase 0 (exposição do VPS) e A.1–A.3 (`trust proxy`, Swagger atrás de flag, `x-request-id` validado) feitas, revisadas e já em `master` local (não enviadas ao remoto ainda). A.4 (limites por rota e por usuário) tem o dev (haiku) pronto em 3 commits locais (`4ad3783`, `5f363de`, `d806bcc`) em `master`; **a revisão sonnet da A.4 foi PAUSADA** para priorizar o item abaixo, a pedido do dono.
 - **Pentest de 2026-11-02 reaberto (2026-11-16):** comparei `docs/reports/2026-11-02-carga-pentest-triluga.md` (9 falhas confirmadas, TRI-01 a TRI-09) com o código atual: nenhuma foi corrigida, os arquivos apontados não mudaram. Produção (VPS) roda esse código com usuários reais. Achado novo, mais grave que o relatório original: a exposição de TRI-01 (hash de senha, hash de refresh token, CPF, endereço do autor de uma avaliação) não é só em `GET /reviews/vehicle/:id`; o MESMO padrão existe em `vehicles.service.ts:findOne` (usado por `GET /vehicles/:id`, página pública mais visitada, com resultado cacheado no Redis). Dono decidiu corrigir as 9 agora, antes de continuar a fila de segurança/Cloudflare. Trabalho em andamento na branch `fix/pentest-tri-01-a-09` (ver bloco "Branch de trabalho" na seção 2).
 - **TRI-01 FEITO em 2026-11-16** (dev `35868ea`; revisão sonnet `9f05526`, 17 mutantes todos mortos; relatório em `docs/reports/seguranca/review-tri01.md`; jest 41 suítes / 811 testes, tsc, lint:ci e build limpos, conferido pelo agente principal). `reviews.service.ts:listByVehicle` (rota pública) vazava de fato `passwordHash`, `refreshTokenHash`, CPF e e-mail do autor da avaliação; corrigido com `PUBLIC_AUTHOR_SELECT`. `vehicles.service.ts:findOne` NÃO vazava na resposta (o `mapVehicleDetail` já reduzia a `id+fullName` antes do cache); a troca lá e no `owner` (CPF em memória, `PUBLIC_OWNER_SELECT`) é defesa em profundidade, não correção de vazamento real — eu tinha presumido o contrário sem checar o mapper; o revisor confirmou com leitura de código. **Achados para o dono decidir, não corrigidos:** `owner.phone` sai público no detalhe do anúncio (parece intencional, contato do vendedor); o mesmo padrão de CPF-em-memória sem vazamento real se repete em outros métodos de `vehicles.service.ts` e em `favorites`/`chat`/`profiles.service.ts` (candidatos a defesa em profundidade, não auditados); `chat.service.ts` expõe o e-mail do outro participante autenticado da conversa (provável intencional).
+
+- **TRI-02 FEITO em 2026-12-29** (`b8700ca` e o commit de invalidação de cache; revisão sonnet em `docs/reports/seguranca/review-tri02.md`, 40 mutantes). Conferido pelo agente principal: jest 46 suítes / 833 testes, tsc, lint:ci e build limpos. **Não verificado:** Redis, banco e servidor reais, `pentest.cjs`, frontend. **Risco residual:** `findOne` simultâneo à despublicação ou falha do Redis deixam cache velho até o TTL (300 s); editar perfil/avatar do dono e upload parcial de fotos não invalidam. **Decisões do dono:** o dono recebe 404 no próprio rascunho (manter?); avaliações (ler e criar) não exigem `isPublished`; usuário bloqueado ou anonimizado segue com anúncios publicados.
+- **Próximo:** TRI-06 (segredo JWT padrão, crítica), depois TRI-03, TRI-04/05, TRI-08, TRI-07/09.
 
 ## 7. O que falta (ordem do plano)
 
