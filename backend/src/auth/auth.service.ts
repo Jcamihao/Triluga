@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -19,6 +20,49 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+
+const SESSION_VALUE_PATTERN =
+  /^([0-9a-f]{32}):([0-9a-f]{64}):([0-9a-f]{64})?:(\d{1,15})$/;
+// Janela em que a aba perdedora de uma corrida de refresh ainda é tratada como concorrência, não replay.
+const REFRESH_RACE_WINDOW_MS = 10_000;
+
+function sha256Hex(value: string) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+/** Formato gravado em User.refreshTokenHash: sid:sha256(atual):sha256(anterior):epochMsDaRotacao */
+function buildSessionValue(
+  sid: string,
+  current: string,
+  previous: string,
+  rotatedAt: number,
+) {
+  return `${sid}:${current}:${previous}:${rotatedAt}`;
+}
+
+/** Retorna null para valor antigo (bcrypt) ou malformado. */
+function parseSessionValue(value: string) {
+  const match = SESSION_VALUE_PATTERN.exec(value);
+
+  if (!match) {
+    return null;
+  }
+
+  return {
+    sid: match[1],
+    current: match[2],
+    previous: match[3] ?? '',
+    rotatedAt: Number(match[4]),
+  };
+}
+
+function safeEqualHex(a: string, b: string) {
+  if (!a || !b || a.length !== b.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+}
 
 @Injectable()
 export class AuthService {
@@ -146,29 +190,117 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token inválido.');
     }
 
-    const user = await this.usersService.findById(payload.sub);
+    // Só "usuário inexistente" vira 401; falha de banco segue como erro 500.
+    const user = await this.usersService
+      .findById(payload.sub)
+      .catch((error: unknown) => {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      });
+
+    if (!user) {
+      this.logger.warn('refresh_user_not_found');
+      throw new UnauthorizedException('Refresh token inválido.');
+    }
 
     if (!user.refreshTokenHash) {
       this.logger.warn(`refresh_without_hash userId=${user.id}`);
       throw new UnauthorizedException('Refresh token expirado.');
     }
 
-    const isValidRefreshToken = await bcrypt.compare(
-      refreshToken,
-      user.refreshTokenHash,
-    );
+    const session = parseSessionValue(user.refreshTokenHash);
 
-    if (!isValidRefreshToken) {
-      this.logger.warn(`refresh_hash_mismatch userId=${user.id}`);
+    if (!session) {
+      // Valor antigo (bcrypt) ou malformado: não revoga, o usuário faz login de novo.
+      this.logger.warn(`refresh_legacy_or_malformed_hash userId=${user.id}`);
+      throw new UnauthorizedException('Refresh token expirado.');
+    }
+
+    if ((payload.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      this.logger.warn(`refresh_claims_mismatch userId=${user.id}`);
+      throw new UnauthorizedException('Refresh token inválido.');
+    }
+
+    if (payload.sid !== session.sid) {
+      // Sessão substituída por login novo: não revoga a sessão atual.
+      this.logger.warn(`refresh_session_replaced userId=${user.id}`);
+      throw new UnauthorizedException('Refresh token inválido.');
+    }
+
+    const digest = sha256Hex(refreshToken);
+
+    if (safeEqualHex(digest, session.current)) {
+      return this.rotateRefreshToken(user, session, payload);
+    }
+
+    if (
+      safeEqualHex(digest, session.previous) &&
+      Date.now() - session.rotatedAt < REFRESH_RACE_WINDOW_MS
+    ) {
+      // Aba concorrente que perdeu a corrida: não emite nem revoga.
+      this.logger.warn(`refresh_concurrent_rejected userId=${user.id}`);
+      throw new UnauthorizedException('Refresh token inválido.');
+    }
+
+    // Token da mesma sessão já substituído: replay. Revoga a sessão inteira.
+    // O filtro por sid revoga mesmo que ela tenha rotacionado depois da leitura
+    // e não derruba um login novo feito no meio do caminho.
+    await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        refreshTokenHash: { startsWith: `${session.sid}:` },
+      },
+      data: {
+        refreshTokenHash: null,
+        tokenVersion: { increment: 1 },
+      },
+    });
+    this.logger.warn(`refresh_replay_detected userId=${user.id}`);
+    throw new UnauthorizedException('Refresh token inválido.');
+  }
+
+  private async rotateRefreshToken(
+    user: Awaited<ReturnType<UsersService['findById']>>,
+    session: { sid: string; current: string; previous: string },
+    payload: JwtPayload,
+  ) {
+    const rememberMe = payload.rememberMe === true;
+    const tokens = await this.signTokens(user, rememberMe, session.sid);
+    const storedValue = user.refreshTokenHash as string;
+    const rotatedAt = Date.now();
+
+    // Rotação atômica: só troca se o valor lido ainda for o atual.
+    const result = await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        refreshTokenHash: storedValue,
+        tokenVersion: user.tokenVersion ?? 0,
+      },
+      data: {
+        refreshTokenHash: buildSessionValue(
+          session.sid,
+          sha256Hex(tokens.refreshToken),
+          session.current,
+          rotatedAt,
+        ),
+      },
+    });
+
+    if (result.count !== 1) {
+      this.logger.warn(`refresh_rotation_conflict userId=${user.id}`);
       throw new UnauthorizedException('Refresh token inválido.');
     }
 
     this.logger.log(
       `refresh_success userId=${user.id} email=${sanitizeForLog(user.email)}`,
     );
-    return this.issueTokens(user.id, user.email, user.role, user, {
-      rememberMe: payload.rememberMe === true,
-    });
+
+    return {
+      accessToken: tokens.accessToken,
+      user: await this.usersService.sanitizeUser(user),
+      refreshToken: tokens.refreshToken,
+      rememberMe,
+    };
   }
 
   async logout(refreshToken?: string) {
@@ -187,8 +319,21 @@ export class AuthService {
           secret: refreshSecret,
         },
       );
-      await this.usersService.updateRefreshToken(payload.sub, null);
-      this.logger.log(`logout_success userId=${payload.sub}`);
+      // Só encerra a sessão se o token for da sessão atual. Condição e escrita
+      // no mesmo comando: um login novo concorrente não é apagado.
+      const { count } =
+        typeof payload.sid === 'string'
+          ? await this.prisma.user.updateMany({
+              where: {
+                id: payload.sub,
+                refreshTokenHash: { startsWith: `${payload.sid}:` },
+              },
+              data: { refreshTokenHash: null },
+            })
+          : { count: 0 };
+      this.logger.log(
+        `${count ? 'logout_success' : 'logout_other_session_ignored'} userId=${payload.sub}`,
+      );
     } catch {
       this.logger.warn('logout_refresh_token_invalid');
     }
@@ -345,15 +490,48 @@ export class AuthService {
     options: { rememberMe?: boolean } = {},
   ) {
     const rememberMe = options.rememberMe === true;
-    const emailVerified = (user as any)?.emailVerified ?? false;
-    const tokenVersion: number = (user as any)?.tokenVersion ?? 0;
-    const payload: JwtPayload = {
-      sub: userId,
-      email,
-      role,
+    // Login/registro abre sessão nova: sid novo, sem token anterior.
+    const sid = crypto.randomBytes(16).toString('hex');
+    const tokens = await this.signTokens(
+      { id: userId, email, role, ...(user as object) } as never,
       rememberMe,
-      emailVerified,
-      tokenVersion,
+      sid,
+    );
+    const refreshTokenHash = buildSessionValue(
+      sid,
+      sha256Hex(tokens.refreshToken),
+      '',
+      Date.now(),
+    );
+    await this.usersService.updateRefreshToken(userId, refreshTokenHash);
+    this.logger.debug(`tokens_issued userId=${userId} role=${role}`);
+
+    return {
+      accessToken: tokens.accessToken,
+      user: await this.usersService.sanitizeUser(user),
+      refreshToken: tokens.refreshToken,
+      rememberMe,
+    };
+  }
+
+  private async signTokens(
+    user: {
+      id: string;
+      email: string;
+      role: Role;
+      emailVerified?: boolean;
+      tokenVersion?: number;
+    },
+    rememberMe: boolean,
+    sid: string,
+  ) {
+    const payload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      rememberMe,
+      emailVerified: user.emailVerified ?? false,
+      tokenVersion: user.tokenVersion ?? 0,
     };
 
     const accessSecret =
@@ -372,21 +550,20 @@ export class AuthService {
         secret: accessSecret,
         expiresIn: accessExpiresIn,
       }),
-      this.jwtService.signAsync(payload, {
-        secret: refreshSecret,
-        expiresIn: refreshExpiresIn,
-      }),
+      this.jwtService.signAsync(
+        {
+          ...payload,
+          sid,
+          // jti aleatório a cada emissão: dois tokens nunca são iguais.
+          jti: crypto.randomBytes(16).toString('hex'),
+        } satisfies JwtPayload,
+        {
+          secret: refreshSecret,
+          expiresIn: refreshExpiresIn,
+        },
+      ),
     ]);
 
-    const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
-    await this.usersService.updateRefreshToken(userId, refreshTokenHash);
-    this.logger.debug(`tokens_issued userId=${userId} role=${role}`);
-
-    return {
-      accessToken,
-      user: await this.usersService.sanitizeUser(user),
-      refreshToken,
-      rememberMe,
-    };
+    return { accessToken, refreshToken };
   }
 }

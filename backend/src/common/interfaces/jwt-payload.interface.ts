@@ -7,4 +7,8 @@ export interface JwtPayload {
   rememberMe?: boolean;
   emailVerified?: boolean;
   tokenVersion?: number;
+  /** Sessão de login (só no refresh token). Mantido nas rotações. */
+  sid?: string;
+  /** Identificador único de cada emissão do refresh token. */
+  jti?: string;
 }
