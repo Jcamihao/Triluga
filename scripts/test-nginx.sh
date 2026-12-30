@@ -153,6 +153,21 @@ sleep 3
 OUT=$(burst "$NET_T" 20 -H "CF-Connecting-IP: 203.0.113.11" $RES_API https://api.triluga.com.br/api/v1/auth/login)
 check "auth: rajada gera 429" "true" "$([ "$(count "$OUT" 429)" -ge 10 ] && echo true || echo false)"
 
+# 6b. refresh e me ficam fora da zona de 1 r/s, mas dentro do limite geral da API
+for V in "/api/v1/auth/refresh" "/api/v1/auth/me" "/API/V1/Auth/Refresh/" "/api/v1/auth/me?x=1"; do
+  sleep 3
+  OUT=$(burst "$NET_T" 20 -H "CF-Connecting-IP: 203.0.113.12" $RES_API "https://api.triluga.com.br$V")
+  check "$V: 20 em rajada sem 429" "0" "$(count "$OUT" 429)"
+done
+sleep 3
+OUT=$(burst "$NET_T" 60 -H "CF-Connecting-IP: 203.0.113.13" $RES_API https://api.triluga.com.br/api/v1/auth/refresh)
+check "refresh continua no limite geral da API" "true" "$([ "$(count "$OUT" 429)" -gt 0 ] && echo true || echo false)"
+for V in "/api/v1/auth/refresh-x" "/api/v1/auth/me/x" "/api/v1/auth/resend-verification"; do
+  sleep 3
+  OUT=$(burst "$NET_T" 20 -H "CF-Connecting-IP: 203.0.113.14" $RES_API "https://api.triluga.com.br$V")
+  check "$V continua no limite de auth" "true" "$([ "$(count "$OUT" 429)" -ge 10 ] && echo true || echo false)"
+done
+
 # 7. Variações de caminho de auth não escapam do limite
 for V in "/API/V1/AUTH/login" "/api/v1/auth" "//api/v1/auth/login" "/api/v1/auth%2Flogin" "/api/v1/%61uth/login" "/api/v1/auth/login/"; do
   sleep 3
@@ -208,7 +223,7 @@ check "site: 200 imagens em rajada sem 429" "0" "$(count "$OUT" 429)"
 
 # 15. Cada rota de proxy substitui XFF e X-Real-IP (inclusive webhooks, auth e uploads)
 sleep 3
-for P in /api/v1/auth/me /api/v1/billing/webhooks/asaas /api/v1/featured/webhook/asaas /api/v1/vehicles/abc/images /api/v1/profiles/me/avatar; do
+for P in /api/v1/auth/me /api/v1/auth/refresh /api/v1/auth/login /api/v1/billing/webhooks/asaas /api/v1/featured/webhook/asaas /api/v1/vehicles/abc/images /api/v1/profiles/me/avatar; do
   B=$(req "$NET_T" -X POST -H "CF-Connecting-IP: 198.51.100.8" -H "X-Forwarded-For: 1.2.3.4" $RES_API "https://api.triluga.com.br$P")
   check "XFF/X-Real-IP em $P" "xff=198.51.100.8 real=198.51.100.8" "$(echo "$B" | sed -E 's/ remote=[^ ]+ path=.*//')"
 done
@@ -263,7 +278,7 @@ EXPECTED="103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 104.16.0.0/13 104.24.0.0
 check "faixas da Cloudflare no include" "$(echo $EXPECTED | tr ' ' '\n' | sort | xargs)" "$(sed -n 's/^set_real_ip_from \(.*\);$/\1/p' "$REALIP" | sort | xargs)"
 
 # 22. Diretivas que não dá para observar por curl sem segurar conexões por minutos
-for L in "server_tokens off;:3" "client_header_timeout 10s;:3" "client_body_timeout 30s;:3" "send_timeout 30s;:3" "keepalive_timeout 30s;:3" "limit_conn triluga_conn_site 200;:1" "limit_conn triluga_conn_api 100;:5"; do
+for L in "server_tokens off;:3" "client_header_timeout 10s;:3" "client_body_timeout 30s;:3" "send_timeout 30s;:3" "keepalive_timeout 30s;:3" "limit_conn triluga_conn_site 200;:1" "limit_conn triluga_conn_api 100;:6"; do
   check "conf tem '${L%:*}' ${L##*:}x" "${L##*:}" "$(grep -cF "${L%:*}" "$CONF")"
 done
 check "webhooks sem limit_req/limit_conn" "0" "$(sed -n '/location = .*asaas/,/^    }/p' "$CONF" | grep -c 'limit_')"
