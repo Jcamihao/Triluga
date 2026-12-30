@@ -77,6 +77,8 @@ Arquivo: `docker/nginx/triluga.conf`. Teste: `nginx -t` num container descartáv
 
 ### Fase C: Cloudflare (ações do dono; eu escrevo o roteiro em `docs/runbooks/cloudflare.md`)
 
+**Roteiro escrito em 2026-12-30. Ele vale sobre os itens abaixo** em três pontos: Bot Fight Mode fica desligado (no plano gratuito não aceita exceção para os webhooks); o `ufw` não é fechado, porque a VPS atende outros sites em 80 e 443 (a trava da origem fica nos blocos do nginx); "Always Use HTTPS" fica desligado.
+
 1. Adicionar `triluga.com.br` na Cloudflare e trocar os nameservers no registrador.
 2. Conferir os registros DNS (`@`, `www`, `api`) e ligar o proxy (nuvem laranja) neles.
 3. SSL/TLS em **Full (strict)**; "Always Use HTTPS" ligado.
