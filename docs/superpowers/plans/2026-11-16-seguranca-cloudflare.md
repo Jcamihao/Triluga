@@ -65,7 +65,7 @@ Modelos: dev haiku, revisão e correção sonnet (obrigatória: é segurança), 
 
 Revisão sonnet de A.1 a A.4: mutantes nas condições dos limites e do `trust proxy`, relatório em `docs/reports/seguranca/`.
 
-### Fase B: nginx (haiku + sonnet)
+### Fase B: nginx (haiku + sonnet). FEITA e revisada em 2026-12-30 (`docs/reports/seguranca/review-fase-b-nginx.md`)
 
 Arquivo: `docker/nginx/triluga.conf`. Teste: `nginx -t` num container descartável e `curl` contra um nginx local de teste.
 

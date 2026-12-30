@@ -12,6 +12,10 @@ echo "▶ Instalando Nginx e Certbot..."
 apt-get update -qq
 apt-get install -y nginx certbot python3-certbot-nginx
 
+# Include de IPs da Cloudflare: o triluga.conf final depende dele, mas copiar antes não afeta o HTTP temporário.
+mkdir -p /etc/nginx/snippets
+cp "$(dirname "$0")/../docker/nginx/cloudflare-realip.conf" /etc/nginx/snippets/cloudflare-realip.conf
+
 echo "▶ Configuração temporária HTTP (para validar domínio com Certbot)..."
 cat > /etc/nginx/sites-available/triluga.conf << 'EOF'
 server {
@@ -32,7 +36,9 @@ ln -sf /etc/nginx/sites-available/triluga.conf /etc/nginx/sites-enabled/triluga.
 rm -f /etc/nginx/sites-enabled/default
 mkdir -p /var/www/certbot
 
-nginx -t && systemctl reload nginx
+# Linhas separadas: com "&&", uma falha no nginx -t não para o script (set -e ignora).
+nginx -t
+systemctl reload nginx
 
 echo "▶ Gerando certificados SSL..."
 certbot certonly --nginx \
@@ -44,8 +50,16 @@ certbot certonly --nginx \
   --non-interactive --agree-tos -m "$EMAIL"
 
 echo "▶ Aplicando configuração final com SSL..."
-cp "$CONF_FINAL" /etc/nginx/sites-available/triluga.conf
-nginx -t && systemctl reload nginx
+SITE=/etc/nginx/sites-available/triluga.conf
+cp "$SITE" "$SITE.http-temporario"
+cp "$CONF_FINAL" "$SITE"
+if ! nginx -t; then
+  # Não deixa configuração quebrada no disco: ela impediria o reload de todos os sites.
+  cp "$SITE.http-temporario" "$SITE"
+  echo "✗ nginx -t falhou. Voltei para a configuração temporária HTTP; nada foi recarregado." >&2
+  exit 1
+fi
+systemctl reload nginx
 
 echo "▶ Configurando renovação automática..."
 systemctl enable certbot.timer
