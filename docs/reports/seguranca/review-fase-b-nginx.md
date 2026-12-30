@@ -52,3 +52,13 @@ O corpo dos erros do nginx é HTML, sem `message`, então o front mostra o texto
 2. Aprovar os números: API 10 req/s (rajada 30), auth 1 req/s (rajada 5), conexões 100 e 200, uploads simultâneos 8.
 3. Fotos: comprimir no navegador antes do envio (ou enviar uma por vez) permitiria voltar a um limite bem menor que 81 MB.
 4. Corrigir no front a mensagem de 429/413 e a falha silenciosa do assistente.
+
+## Revisão de segurança: refresh e me fora do limite de auth (2026-12-30)
+
+O dono aprovou a decisão 1 acima: `/api/v1/auth/refresh` e `/api/v1/auth/me` passaram a ficar só no limite geral da API (10 req/s, rajada de 30). Nenhum bug foi encontrado no diff e a configuração não foi alterada pela revisão.
+
+Desvio de rota: uma sonda com 415 variações de caminho (segmentos com ponto, `%2F`, `%3f`, `%23`, `;`, barras duplas, maiúsculas, alvo em forma absoluta) passou pelo nginx com o arquivo real, sem os limites e com um cabeçalho indicando a location escolhida, até o Express 4.22.1 do backend com rotas equivalentes às do controller de auth (não o app Nest completo). Houve 30 respostas de register, login, forgot-password, reset-password ou resend-verification, todas classificadas pelo nginx no limite de auth. Variações que o nginx normaliza para refresh ou me chegam ao Express com o caminho cru e terminam em 404.
+
+Força bruta e custo no backend: `refresh` tem `@SkipThrottle`, então o único limite de requisição é o do nginx. A proteção contra adivinhação não depende dele, porque o token é um JWT assinado. Sem token não há consulta; com token inválido há só a verificação HMAC; com token assinado válido há uma busca do usuário com perfil e, na rotação, a assinatura dos novos tokens e um update. Não há bcrypt. O teto por IP é o da zona `api`. Quem tem uma conta própria consegue gerar rotações contínuas nesse ritmo, custo que foi considerado aceitável. `me` exige access token e continua no limite do backend (120 por minuto).
+
+Testes: `scripts/test-nginx.sh` com 76 de 76. Cinco mutantes, todos mortos: regex sem âncora final, sem o limite `api` na location nova, regex sensível a maiúscula, `resend-verification` incluído na exceção e location nova sem sobrescrever `X-Forwarded-For`.

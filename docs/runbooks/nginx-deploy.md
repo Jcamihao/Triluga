@@ -11,7 +11,7 @@ Este roteiro troca a configuração do nginx na VPS pela versão com limites de 
 ## Antes de começar
 
 1. Confirme que o commit do repositório na VPS é o que o dono aprovou.
-2. Confirme que os testes passam no seu computador: `bash scripts/test-nginx.sh` (precisa de docker). Último resultado verde: 66 de 66.
+2. Confirme que os testes passam no seu computador: `bash scripts/test-nginx.sh` (precisa de docker). Último resultado verde: 76 de 76.
 3. Não rode `scripts/setup-nginx.sh` numa VPS já em produção: ele começa instalando a configuração temporária só HTTP, o que tira o HTTPS do ar até o final. Para atualizar, siga os passos abaixo.
 4. Confira o espaço em disco (`df -h /var/lib/nginx`): o nginx grava em disco o corpo dos envios (até 81 MB cada).
 5. Anote o horário. Se der problema, o rollback é o passo final deste roteiro.
@@ -57,7 +57,7 @@ A emissão e a renovação não mudam. O `setup-nginx.sh` continua instalando a 
 
 ## Pontos de atenção
 
-- **Limites podem barrar usuários reais atrás do mesmo IP** (empresa, escola, rede móvel com CGNAT). Sinal: `429` em `access.log` de usuários legítimos. Um `429` em `/auth/refresh` desloga o usuário no front. Ajuste os valores em `triluga.conf` (`rate`, `burst`, `limit_conn`) e repita o roteiro. Os números foram propostos pelo plano; o dono ainda precisa aprovar.
+- **Limites podem barrar usuários reais atrás do mesmo IP** (empresa, escola, rede móvel com CGNAT). Sinal: `429` em `access.log` de usuários legítimos. `/auth/refresh` e `/auth/me` ficam só no limite geral da API, porque um `429` no refresh desloga o usuário no front. Ajuste os valores em `triluga.conf` (`rate`, `burst`, `limit_conn`) e repita o roteiro. Os números foram propostos pelo plano; o dono ainda precisa aprovar.
 - **Outros sites na mesma VPS.** Timeouts, tamanho de corpo e `server_tokens` ficam dentro dos `server` do Triluga e não mudam os outros sites. Exceção: o `client_header_timeout` só vale se o bloco do Triluga for o `default_server` da porta.
 - **Antes da Cloudflare, o IP visto pelo nginx é o do visitante.** O include só troca `$remote_addr` quando a conexão vem de uma faixa da Cloudflare, então o deploy do nginx é seguro antes da Fase C.
 - **Atualizar as faixas de IP.** A lista oficial está em `https://www.cloudflare.com/ips-v4` e `https://www.cloudflare.com/ips-v6`. Ela muda raramente. Se mudar, atualize `cloudflare-realip.conf` e repita o passo 2.

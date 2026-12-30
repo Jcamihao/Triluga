@@ -16,7 +16,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
   - `develop` = testes; nunca commit direto de feature ou correção.
   - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
   - Nunca force push. Deploy e flag de produção só com pedido explícito.
-- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. As branches `fix/revisao-a4`, `fix/atualizar-multer`, `fix/dependencias-audit` e `feat/nginx-endurecimento` foram mergeadas em `develop` em 2026-12-29 e apagadas.
+- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. As branches `fix/revisao-a4`, `fix/atualizar-multer`, `fix/dependencias-audit`, `feat/nginx-endurecimento` e `fix/nginx-limite-refresh` foram mergeadas em `develop` entre 2026-12-29 e 2026-12-30 e apagadas.
 - `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 foi revisada em 2026-12-29 (`docs/reports/seguranca/review-a4-limites.md`).
 
 ## 3. Stack
@@ -191,6 +191,7 @@ Relatório: `docs/reports/seguranca/review-a4-limites.md`.
 Relatório: `docs/reports/seguranca/review-fase-b-nginx.md`. Deploy (só do dono): `docs/runbooks/nginx-deploy.md`; não rodar `setup-nginx.sh` em VPS já em produção.
 
 - **Feito:** IP real da Cloudflare (`docker/nginx/cloudflare-realip.conf`), limites de requisição e conexão, webhooks do Asaas fora dos limites, timeouts curtos, `server_tokens off`, HSTS de 1 dia, corpo de 1 MB (81 MB nas fotos de veículo, 20 MB no avatar).
-- **Verificado:** `bash scripts/test-nginx.sh` com 66 de 66 (precisa de docker). **Não verificado:** certbot real e renovação, VPS, Cloudflare na frente, limites sob NAT.
-- **Decisões abertas do dono:** tirar `/auth/refresh` e `/auth/me` da zona de 1 req/s (recomendado: o front desloga em qualquer erro de refresh, inclusive 429); aprovar os números (API 10 req/s com rajada 30, auth 1 req/s com rajada 5, conexões 100 na API e 200 no site, 8 uploads por IP).
+- **Verificado:** `bash scripts/test-nginx.sh` com 76 de 76 (precisa de docker). **Não verificado:** certbot real e renovação, VPS, Cloudflare na frente, limites sob NAT.
+- **Decidido pelo dono (2026-12-30):** `/auth/refresh` e `/auth/me` ficam fora da zona de 1 req/s e só no limite geral da API.
+- **Decisões abertas do dono:** aprovar os números (API 10 req/s com rajada 30, auth 1 req/s com rajada 5, conexões 100 na API e 200 no site, 8 uploads por IP).
 - **Pendências no front:** 429 e 413 mostram mensagem genérica; no assistente de publicação, a falha no envio das fotos é silenciosa e elas são descartadas.
