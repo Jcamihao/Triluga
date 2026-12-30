@@ -1,8 +1,13 @@
 import { ConfigService } from '@nestjs/config';
-import * as sharp from 'sharp';
+import type sharpFn from 'sharp';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { ProfilesService } from './profiles.service';
+
+// sharp 0.35 publica os tipos como ESM e o build é CommonJS: `import * as sharp`
+// não compila e o import padrão vira undefined em execução.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const sharp = require('sharp') as typeof sharpFn;
 
 const PUBLIC = 'https://cdn.exemplo.com/triluga-public';
 const ME = 'user-b';

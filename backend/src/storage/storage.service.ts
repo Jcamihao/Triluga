@@ -2,8 +2,13 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { Client as MinioClient } from 'minio';
-import * as sharp from 'sharp';
+import type sharpFn from 'sharp';
 import { sanitizeForLog } from '../common/utils/log-safe.util';
+
+// sharp 0.35 publica os tipos como ESM e o build é CommonJS: `import * as sharp`
+// não compila e o import padrão vira undefined em execução.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const sharp = require('sharp') as typeof sharpFn;
 
 type UploadFile = Pick<
   Express.Multer.File,

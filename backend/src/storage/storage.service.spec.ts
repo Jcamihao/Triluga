@@ -1,6 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
-import * as sharp from 'sharp';
+import type sharpFn from 'sharp';
 import { StorageService } from './storage.service';
+
+// sharp 0.35 publica os tipos como ESM e o build é CommonJS: `import * as sharp`
+// não compila e o import padrão vira undefined em execução.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const sharp = require('sharp') as typeof sharpFn;
 
 const fakeConfig = { get: (_key: string, def: unknown) => def } as any;
 
