@@ -16,7 +16,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
   - `develop` = testes; nunca commit direto de feature ou correção.
   - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
   - Nunca force push. Deploy e flag de produção só com pedido explícito.
-- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. As branches `fix/revisao-a4`, `fix/atualizar-multer` e `fix/dependencias-audit` foram mergeadas em `develop` em 2026-12-29 e apagadas.
+- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. As branches `fix/revisao-a4`, `fix/atualizar-multer`, `fix/dependencias-audit` e `feat/nginx-endurecimento` foram mergeadas em `develop` em 2026-12-29 e apagadas.
 - `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 foi revisada em 2026-12-29 (`docs/reports/seguranca/review-a4-limites.md`).
 
 ## 3. Stack
@@ -60,7 +60,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 
 ## 7. O que falta (ordem do plano)
 
-0. **Prioridade atual:** pentest TRI-01 a TRI-09 e revisão da A.4 concluídos em 2026-12-29. `multer` atualizado no mesmo dia. Dependências atualizadas no mesmo dia. Seguem: as Fases B, C e D de `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md`. Só então os itens de billing abaixo.
+0. **Prioridade atual:** pentest TRI-01 a TRI-09 e revisão da A.4 concluídos em 2026-12-29. `multer` atualizado no mesmo dia. Dependências atualizadas no mesmo dia. Fase B (nginx) feita em 2026-12-30. Seguem: as Fases C e D de `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md`. Só então os itens de billing abaixo.
 1. Fase 1 (sem cobrar): ~~T1 catálogo e acesso~~ (feita); ~~T2 schema, migration e `EntitlementsService`~~ (feita); ~~T3 limite ao criar/republicar~~ (feita); ~~T4 `BillingService`, rotas de leitura e concessões~~ (feita).
 2. Fase 2 (cobrança): ~~T5 mover `AsaasClient`~~ (feita); T6 checkout recorrente e assinatura no cliente; T7 assinar, sincronizar, cancelar; T8 webhook e convivência com o do destaque.
 3. Fase 3: T9 serviço e aviso de limite no frontend; T10 página `/plano`; T11 admin e preços na landing; T12 ponta a ponta, sandbox real, docs, versões (v2.10.0).
@@ -185,3 +185,12 @@ Relatório: `docs/reports/seguranca/review-a4-limites.md`.
 - Antes: 36 avisos (1 crítico, 18 altos). Depois: 25 (0 críticos, 10 altos).
 - **Verificado:** jest 59 suítes / 982 testes, `tsc`, `lint:ci`, `build`, teste do script de auditoria e imagem Docker construída, com `sharp` convertendo imagem e o engine.io respondendo. **Não verificado:** envio de e-mail por SMTP real, chat com cliente real, MinIO/R2.
 - **Restam (10 altos):** `lodash`, `js-yaml`, `body-parser`, `@nestjs/config` e `@nestjs/swagger` pedem NestJS 11/12; `minio`, `query-string`, `decode-uri-component`, `exceljs` e `unzipper` só têm "correção" que volta de versão principal. Presumo baixa exposição; não analisei um a um no código.
+
+## Cloudflare Fase B: nginx (2026-12-30, branch feat/nginx-endurecimento)
+
+Relatório: `docs/reports/seguranca/review-fase-b-nginx.md`. Deploy (só do dono): `docs/runbooks/nginx-deploy.md`; não rodar `setup-nginx.sh` em VPS já em produção.
+
+- **Feito:** IP real da Cloudflare (`docker/nginx/cloudflare-realip.conf`), limites de requisição e conexão, webhooks do Asaas fora dos limites, timeouts curtos, `server_tokens off`, HSTS de 1 dia, corpo de 1 MB (81 MB nas fotos de veículo, 20 MB no avatar).
+- **Verificado:** `bash scripts/test-nginx.sh` com 66 de 66 (precisa de docker). **Não verificado:** certbot real e renovação, VPS, Cloudflare na frente, limites sob NAT.
+- **Decisões abertas do dono:** tirar `/auth/refresh` e `/auth/me` da zona de 1 req/s (recomendado: o front desloga em qualquer erro de refresh, inclusive 429); aprovar os números (API 10 req/s com rajada 30, auth 1 req/s com rajada 5, conexões 100 na API e 200 no site, 8 uploads por IP).
+- **Pendências no front:** 429 e 413 mostram mensagem genérica; no assistente de publicação, a falha no envio das fotos é silenciosa e elas são descartadas.
