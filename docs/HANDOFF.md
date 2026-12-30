@@ -16,7 +16,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
   - `develop` = testes; nunca commit direto de feature ou correção.
   - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
   - Nunca force push. Deploy e flag de produção só com pedido explícito.
-- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. As branches `fix/revisao-a4`, `fix/atualizar-multer`, `fix/dependencias-audit`, `feat/nginx-endurecimento` e `fix/nginx-limite-refresh` foram mergeadas em `develop` entre 2026-12-29 e 2026-12-30 e apagadas.
+- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. As branches `fix/revisao-a4`, `fix/atualizar-multer`, `fix/dependencias-audit`, `feat/nginx-endurecimento`, `fix/nginx-limite-refresh` e `feat/cloudflare-roteiro` foram mergeadas em `develop` entre 2026-12-29 e 2026-12-30 e apagadas.
 - `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 foi revisada em 2026-12-29 (`docs/reports/seguranca/review-a4-limites.md`).
 
 ## 3. Stack
@@ -195,3 +195,7 @@ Relatório: `docs/reports/seguranca/review-fase-b-nginx.md`. Deploy (só do dono
 - **Decidido pelo dono (2026-12-30):** `/auth/refresh` e `/auth/me` ficam fora da zona de 1 req/s e só no limite geral da API.
 - **Decisões abertas do dono:** aprovar os números (API 10 req/s com rajada 30, auth 1 req/s com rajada 5, conexões 100 na API e 200 no site, 8 uploads por IP).
 - **Pendências no front:** 429 e 413 mostram mensagem genérica; no assistente de publicação, a falha no envio das fotos é silenciosa e elas são descartadas.
+
+## Cloudflare Fase C: roteiro (2026-12-30)
+
+`docs/runbooks/cloudflare.md`, ainda não executado. Depende do deploy. A VPS atende outros sites em 80 e 443, então o `ufw` não pode ser fechado; a trava da origem (nos blocos `server` do Triluga) está por escrever, depois que o proxy estiver ligado. Certificados de `go`, `driver` e `api.drive` venceram em 2026-10-01: o dono decide se os registros continuam.
