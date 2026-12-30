@@ -16,7 +16,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
   - `develop` = testes; nunca commit direto de feature ou correção.
   - Todo trabalho novo sai de `develop` em `feat/<nome>` ou `fix/<nome>`. Ao terminar: merge `--no-ff` em `develop`, testes, push e apagar a branch (local e remota).
   - Nunca force push. Deploy e flag de produção só com pedido explícito.
-- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. A `fix/revisao-a4` (revisão da A.4) foi mergeada em `develop` em 2026-12-29 e apagada.
+- **Branch de trabalho atual:** nenhuma; o repositório está em `develop`. As branches `fix/revisao-a4` e `fix/atualizar-multer` foram mergeadas em `develop` em 2026-12-29 e apagadas.
 - `develop` leva também os commits da frente de segurança/Cloudflare que estavam só na `master` local; a A.4 foi revisada em 2026-12-29 (`docs/reports/seguranca/review-a4-limites.md`).
 
 ## 3. Stack
@@ -60,7 +60,7 @@ Triluga é um marketplace de aluguel de veículos entre pessoas e locadoras (an�
 
 ## 7. O que falta (ordem do plano)
 
-0. **Prioridade atual:** pentest TRI-01 a TRI-09 e revisão da A.4 concluídos em 2026-12-29. Seguem: atualizar o `multer` e as Fases B, C e D de `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md`. Só então os itens de billing abaixo.
+0. **Prioridade atual:** pentest TRI-01 a TRI-09 e revisão da A.4 concluídos em 2026-12-29. `multer` atualizado no mesmo dia. Seguem: atualizar o `proxy-addr` e as Fases B, C e D de `docs/superpowers/plans/2026-11-16-seguranca-cloudflare.md`. Só então os itens de billing abaixo.
 1. Fase 1 (sem cobrar): ~~T1 catálogo e acesso~~ (feita); ~~T2 schema, migration e `EntitlementsService`~~ (feita); ~~T3 limite ao criar/republicar~~ (feita); ~~T4 `BillingService`, rotas de leitura e concessões~~ (feita).
 2. Fase 2 (cobrança): ~~T5 mover `AsaasClient`~~ (feita); T6 checkout recorrente e assinatura no cliente; T7 assinar, sincronizar, cancelar; T8 webhook e convivência com o do destaque.
 3. Fase 3: T9 serviço e aviso de limite no frontend; T10 página `/plano`; T11 admin e preços na landing; T12 ponta a ponta, sandbox real, docs, versões (v2.10.0).
@@ -171,3 +171,9 @@ Relatório: `docs/reports/seguranca/review-a4-limites.md`.
 - **Verificado:** jest 58 suítes / 976 testes, `tsc`, `lint:ci` e `build` limpos; 24 mutantes do revisor, 23 mortos e 1 equivalente.
 - **Limites:** contadores em memória (com N instâncias o limite é até N vezes maior); `refresh`, `logout`, `verify-email`, handshake do WebSocket e `chat:join` sem limite; IPv6 não é agrupado por /64. Nada testado em produção, atrás de nginx ou Cloudflare, com socket real ou no frontend (429 no chat). Não foi verificado se o throttler 6.8.0 corrige o item 1.
 - **Decisões abertas do dono:** manter `POST /analytics/*` em 60/min (proposta não confirmada); balde único para os 6 endpoints de `lookups` (hoje 30/min em cada; recomendado unificar); manter 120/min por endpoint e pôr o teto total no nginx (Tarefa B.2, recomendado); limitar as rotas sem limite; agrupar IPv6 por /64 (decidir antes de ligar a Cloudflare).
+
+## Atualização do multer (2026-12-29, branch fix/atualizar-multer)
+
+- O upload em execução usava o `multer` 2.0.2 (o que o `@nestjs/platform-express` traz), e não o 1.4.5 declarado no `package.json`. Os dois agora são 2.5.0, fixados por `overrides` (`"multer": "$multer"`).
+- Teste novo com o multer real: `profiles/profiles.upload.integration.spec.ts`. Jest 59 suítes / 982 testes, `tsc`, `lint:ci` e `build` limpos. Não verificado: upload contra o servidor completo com MinIO/R2 e a imagem Docker.
+- **Pendente no `npm audit --omit=dev`:** 36 avisos (1 crítico, 18 altos). O crítico é `proxy-addr` 2.0.7 (GHSA-jqcg-44mw-7w3h, sub-rede confiável em IPv4 mapeado); o app configura `trust proxy` por número de saltos, então presumo que não é explorável, mas a correção é só de lockfile. Os demais não foram analisados; vários só saem com troca de versão principal (NestJS 11+).
